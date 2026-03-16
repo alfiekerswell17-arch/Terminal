@@ -1,0 +1,892 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AlfieKerswell: Bloomberg Terminal</title>
+<style>
+  :root {
+    --bg-primary: #0a0a0a;
+    --bg-secondary: #111111;
+    --bg-card: #1a1a1a;
+    --bg-header: #0d2137;
+    --bg-col-header: #1a3a5c;
+    --border: #2a2a2a;
+    --text-primary: #ff9800;
+    --text-header: #ffffff;
+    --text-muted: #888888;
+    --text-label: #cccccc;
+    --positive: #26a69a;
+    --negative: #ef5350;
+    --neutral: #555555;
+    --accent-blue: #1565c0;
+    --cut-bg: rgba(239,83,80,0.25);
+    --hike-bg: rgba(38,166,154,0.25);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+    font-size: 13px;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── Top Bar ── */
+  .top-bar {
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border);
+    padding: 8px 20px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+  .top-bar .title {
+    color: var(--text-primary);
+    font-size: 16px;
+    font-weight: bold;
+    letter-spacing: 1px;
+  }
+  .top-bar .subtitle {
+    color: var(--text-muted);
+    font-size: 11px;
+    margin-left: 12px;
+  }
+  .top-bar .status {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+  .top-bar .status-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--positive);
+    display: inline-block;
+    margin-right: 6px;
+  }
+  .top-bar .status-dot.error { background: var(--negative); }
+  .top-bar .status-dot.loading { background: var(--text-primary); animation: pulse 1s infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
+  .top-bar .clock {
+    color: var(--text-header);
+    font-size: 13px;
+    font-weight: bold;
+  }
+
+  /* ── API Key Bar ── */
+  .api-bar {
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 20px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .api-bar label {
+    color: var(--text-label);
+    font-size: 12px;
+  }
+  .api-bar input {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    color: var(--text-primary);
+    padding: 5px 10px;
+    font-family: inherit;
+    font-size: 12px;
+    width: 320px;
+    border-radius: 3px;
+  }
+  .api-bar input:focus { outline: none; border-color: var(--accent-blue); }
+  .api-bar button {
+    background: var(--accent-blue);
+    color: white;
+    border: none;
+    padding: 5px 16px;
+    font-family: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    border-radius: 3px;
+  }
+  .api-bar button:hover { background: #1976d2; }
+  .api-bar .hint {
+    color: var(--text-muted);
+    font-size: 11px;
+  }
+
+  /* ── Grid Layout ── */
+  .dashboard {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: auto auto;
+    gap: 2px;
+    padding: 2px;
+    min-height: calc(100vh - 80px);
+  }
+
+  /* ── Section Panels ── */
+  .section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .section-header {
+    background: var(--bg-header);
+    padding: 8px 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid var(--border);
+  }
+  .section-header h2 {
+    color: var(--text-header);
+    font-size: 13px;
+    font-weight: bold;
+    letter-spacing: 0.5px;
+  }
+  .section-header .meta {
+    color: var(--text-primary);
+    font-size: 12px;
+  }
+  .section-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 0;
+  }
+
+  /* ── Tables ── */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  thead th {
+    background: var(--bg-col-header);
+    color: var(--text-header);
+    padding: 6px 10px;
+    text-align: left;
+    font-weight: bold;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    border-bottom: 1px solid var(--border);
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+  tbody td {
+    padding: 5px 10px;
+    border-bottom: 1px solid #1f1f1f;
+    font-size: 12px;
+  }
+  tbody tr:hover { background: rgba(255,152,0,0.05); }
+  .val { text-align: right; color: var(--text-primary); font-weight: bold; }
+  .label-col { color: var(--text-label); }
+  .signal {
+    text-align: center;
+    font-weight: bold;
+    font-size: 11px;
+    border-radius: 2px;
+    padding: 2px 6px;
+  }
+  .signal-positive { background: rgba(38,166,154,0.2); color: var(--positive); }
+  .signal-negative { background: rgba(239,83,80,0.2); color: var(--negative); }
+  .signal-neutral  { background: rgba(136,136,136,0.15); color: var(--text-muted); }
+  .signal-warn     { background: rgba(255,152,0,0.2); color: var(--text-primary); }
+
+  /* ── WIRP specific ── */
+  .wirp-context {
+    display: flex;
+    gap: 20px;
+    padding: 8px 14px;
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+  }
+  .wirp-context .kv { color: var(--text-muted); }
+  .wirp-context .kv span { color: var(--text-primary); font-weight: bold; }
+
+  .cut-row td:nth-child(4) { background: var(--cut-bg); }
+  .hike-row td:nth-child(4) { background: var(--hike-bg); }
+
+  /* ── Forward Curve Chart ── */
+  .chart-container {
+    padding: 10px 14px;
+    border-top: 1px solid var(--border);
+    background: var(--bg-secondary);
+  }
+  .chart-container h3 {
+    color: var(--text-muted);
+    font-size: 11px;
+    margin-bottom: 6px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  .bar-chart {
+    display: flex;
+    align-items: flex-end;
+    gap: 4px;
+    height: 80px;
+    border-bottom: 1px solid var(--text-muted);
+    padding-bottom: 2px;
+  }
+  .bar-col {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    height: 100%;
+    justify-content: flex-end;
+  }
+  .bar {
+    width: 100%;
+    max-width: 30px;
+    background: var(--text-primary);
+    border-radius: 2px 2px 0 0;
+    min-height: 2px;
+    transition: height 0.3s ease;
+  }
+  .bar-label {
+    color: var(--text-muted);
+    font-size: 9px;
+    margin-top: 4px;
+    text-align: center;
+  }
+
+  /* ── Loading / Empty states ── */
+  .loading-msg {
+    color: var(--text-muted);
+    text-align: center;
+    padding: 40px;
+    font-size: 12px;
+  }
+
+  /* ── Scrollbar ── */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg-card); }
+  ::-webkit-scrollbar-thumb { background: #333; border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: #444; }
+
+  /* ── Responsive ── */
+  @media (max-width: 1000px) {
+    .dashboard {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+</head>
+<body>
+
+<!-- Top Bar -->
+<div class="top-bar">
+  <div style="display:flex;align-items:center;">
+    <span class="title">ALFIEKERSWELL TERMINAL</span>
+    <span class="subtitle">U.S. Macro Dashboard</span>
+  </div>
+  <div class="status">
+    <span><span class="status-dot" id="statusDot"></span><span id="statusText" style="color:#888;font-size:11px;">Idle</span></span>
+    <span class="clock" id="clock"></span>
+  </div>
+</div>
+
+<!-- API Key Bar -->
+<div class="api-bar">
+  <label>FRED API Key:</label>
+  <input type="password" id="apiKeyInput" placeholder="Enter your FRED API key..." />
+  <button onclick="initDashboard()">Load Data</button>
+  <span class="hint">Free key from <a href="https://fred.stlouisfed.org/docs/api/api_key.html" target="_blank" style="color:#1565c0;">fred.stlouisfed.org</a></span>
+  <span class="hint" style="margin-left:auto;" id="lastUpdate"></span>
+</div>
+
+<!-- Dashboard Grid -->
+<div class="dashboard">
+
+  <!-- Section 1: Rate Expectations (top-left) -->
+  <div class="section" id="ratesSection">
+    <div class="section-header">
+      <h2>① U.S. RATE EXPECTATIONS</h2>
+      <span class="meta" id="ratesMeta"></span>
+    </div>
+    <div class="wirp-context">
+      <div class="kv">Target Rate: <span id="targetRate">4.25 – 4.50</span></div>
+      <div class="kv">EFFR: <span id="effrDisplay">—</span></div>
+      <div class="kv">Midpoint: <span id="midpointDisplay">4.375%</span></div>
+    </div>
+    <div class="section-body">
+      <table>
+        <thead>
+          <tr>
+            <th>Meeting</th>
+            <th style="text-align:right;">Implied Rate</th>
+            <th style="text-align:right;">Cumul Moves</th>
+            <th style="text-align:right;">Total Δ bps</th>
+            <th style="text-align:center;">% Next Move</th>
+          </tr>
+        </thead>
+        <tbody id="wirpBody">
+          <tr><td colspan="5" class="loading-msg">Enter FRED API key to load data</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="chart-container">
+      <h3>Forward Curve — Cumulative Cuts Priced</h3>
+      <div class="bar-chart" id="forwardCurveChart"></div>
+    </div>
+  </div>
+
+  <!-- Section 2: Market Regime (top-right) -->
+  <div class="section" id="regimeSection">
+    <div class="section-header">
+      <h2>④ MARKET REGIME</h2>
+      <span class="meta" id="regimeMeta"></span>
+    </div>
+    <div class="section-body">
+      <table>
+        <thead>
+          <tr>
+            <th>Indicator</th>
+            <th style="text-align:right;">Level</th>
+            <th style="text-align:center;">Signal</th>
+          </tr>
+        </thead>
+        <tbody id="regimeBody">
+          <tr><td colspan="3" class="loading-msg">Enter FRED API key to load data</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Section 3: Growth & Activity (bottom-left) -->
+  <div class="section" id="growthSection">
+    <div class="section-header">
+      <h2>② GROWTH & ACTIVITY</h2>
+      <span class="meta" id="growthMeta"></span>
+    </div>
+    <div class="section-body">
+      <table>
+        <thead>
+          <tr>
+            <th>Indicator</th>
+            <th style="text-align:right;">Value</th>
+            <th style="text-align:center;">Signal</th>
+          </tr>
+        </thead>
+        <tbody id="growthBody">
+          <tr><td colspan="3" class="loading-msg">Enter FRED API key to load data</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Section 4: Inflation Monitor (bottom-right) -->
+  <div class="section" id="inflSection">
+    <div class="section-header">
+      <h2>③ INFLATION MONITOR</h2>
+      <span class="meta">Target: 2.0%</span>
+    </div>
+    <div class="section-body">
+      <table>
+        <thead>
+          <tr>
+            <th>Measure</th>
+            <th style="text-align:right;">YoY / Level</th>
+            <th style="text-align:center;">Signal</th>
+          </tr>
+        </thead>
+        <tbody id="inflBody">
+          <tr><td colspan="3" class="loading-msg">Enter FRED API key to load data</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+// FRED API Data Fetcher
+// ═══════════════════════════════════════════════════════════════
+
+const FRED_BASE = 'https://api.stlouisfed.org/fred/series/observations';
+
+let API_KEY = '';
+
+// Clock
+function updateClock() {
+  const now = new Date();
+  document.getElementById('clock').textContent =
+    now.toLocaleDateString('en-GB', { day:'2-digit', month:'short', year:'numeric' }) +
+    '  ' +
+    now.toLocaleTimeString('en-GB', { hour:'2-digit', minute:'2-digit', second:'2-digit' });
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// Status
+function setStatus(state, text) {
+  const dot = document.getElementById('statusDot');
+  const txt = document.getElementById('statusText');
+  dot.className = 'status-dot ' + state;
+  txt.textContent = text;
+}
+
+// Fetch FRED series — returns array of {date, value}
+async function fetchFred(seriesId, limit = 24) {
+  const url = `${FRED_BASE}?series_id=${seriesId}&api_key=${API_KEY}&file_type=json&sort_order=desc&limit=${limit}`;
+  const resp = await fetch(url);
+  if (!resp.ok) throw new Error(`FRED ${seriesId}: ${resp.status}`);
+  const data = await resp.json();
+  return data.observations
+    .filter(o => o.value !== '.')
+    .map(o => ({ date: o.date, value: parseFloat(o.value) }));
+}
+
+// Get latest value
+async function latest(seriesId) {
+  const obs = await fetchFred(seriesId, 2);
+  return obs.length > 0 ? obs[0].value : null;
+}
+
+// Get latest + previous value
+async function latestTwo(seriesId) {
+  const obs = await fetchFred(seriesId, 3);
+  if (obs.length < 2) return { now: obs[0]?.value ?? null, prev: null };
+  return { now: obs[0].value, prev: obs[1].value };
+}
+
+// Get YoY: need 13 months of data for monthly series
+async function yoy(seriesId) {
+  const obs = await fetchFred(seriesId, 15);
+  if (obs.length < 13) return null;
+  const now = obs[0].value;
+  const ago = obs[12].value;
+  if (ago === 0) return null;
+  return ((now / ago) - 1) * 100;
+}
+
+// MoM change %
+async function mom(seriesId) {
+  const d = await latestTwo(seriesId);
+  if (d.now == null || d.prev == null || d.prev === 0) return null;
+  return ((d.now / d.prev) - 1) * 100;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// Meeting Schedule & WIRP Calculation
+// ═══════════════════════════════════════════════════════════════
+
+const MEETINGS = [
+  { date: '2025-12-10', code: 'Z2025', label: '10/12/25' },
+  { date: '2026-01-28', code: 'F2026', label: '28/01/26' },
+  { date: '2026-03-18', code: 'H2026', label: '18/03/26' },
+  { date: '2026-04-29', code: 'J2026', label: '29/04/26' },
+  { date: '2026-06-17', code: 'M2026', label: '17/06/26' },
+  { date: '2026-07-29', code: 'N2026', label: '29/07/26' },
+  { date: '2026-09-16', code: 'U2026', label: '16/09/26' },
+  { date: '2026-10-28', code: 'V2026', label: '28/10/26' },
+  { date: '2026-12-09', code: 'Z2026', label: '09/12/26' },
+  { date: '2027-01-27', code: 'F2027', label: '27/01/27' },
+  { date: '2027-03-17', code: 'H2027', label: '17/03/27' },
+  { date: '2027-04-27', code: 'J2027', label: '27/04/27' },
+];
+
+// Fed Funds Futures implied rate from FRED
+// FRED series: FF1, FF2... or we use the 30-Day Fed Fund futures
+// Unfortunately FRED doesn't carry ZQ futures directly.
+// We'll use the Fed Funds Rate + market-derived expectations from OIS/SOFR
+// For a pure HTML solution, we approximate using the SOFR futures curve via FRED
+
+// FRED carries: DFEDTARU (upper), DFEDTARL (lower), DFF (EFFR)
+// For forward-looking rates, we use the term SOFR rates if available
+// Or we can estimate from the yield curve
+
+// Since FRED doesn't have ZQ futures, we'll compute a simplified forward curve
+// using the Fed Funds rate and treasury bill / SOFR term structure
+// This is an approximation — for exact WIRP you need CME data
+
+async function loadRatesSection() {
+  const effr = await latest('DFF');
+  if (effr == null) return;
+
+  document.getElementById('effrDisplay').textContent = effr.toFixed(3) + '%';
+  document.getElementById('ratesMeta').textContent = 'EFFR: ' + effr.toFixed(3) + '%';
+
+  // Fetch term structure for forward rate estimation
+  // We use treasury yields as proxies for expected path
+  const [m1, m3, m6, y1, y2] = await Promise.all([
+    latest('DGS1MO'), // 1-month
+    latest('DGS3MO'), // 3-month
+    latest('DGS6MO'), // 6-month
+    latest('DGS1'),   // 1-year
+    latest('DGS2'),   // 2-year
+  ]);
+
+  // Interpolate implied rates at each meeting date
+  // Using linear interpolation along the yield curve
+  const now = new Date();
+  const termPoints = [
+    { months: 0,  rate: effr },
+    { months: 1,  rate: m1 ?? effr },
+    { months: 3,  rate: m3 ?? effr },
+    { months: 6,  rate: m6 ?? effr },
+    { months: 12, rate: y1 ?? effr },
+    { months: 24, rate: y2 ?? effr },
+  ];
+
+  function interpolateRate(monthsOut) {
+    for (let i = 0; i < termPoints.length - 1; i++) {
+      if (monthsOut >= termPoints[i].months && monthsOut <= termPoints[i + 1].months) {
+        const span = termPoints[i + 1].months - termPoints[i].months;
+        if (span === 0) return termPoints[i].rate;
+        const frac = (monthsOut - termPoints[i].months) / span;
+        return termPoints[i].rate + frac * (termPoints[i + 1].rate - termPoints[i].rate);
+      }
+    }
+    return termPoints[termPoints.length - 1].rate;
+  }
+
+  const tbody = document.getElementById('wirpBody');
+  tbody.innerHTML = '';
+  const chartEl = document.getElementById('forwardCurveChart');
+  chartEl.innerHTML = '';
+
+  const cutoff = new Date(now.getTime() - 3 * 86400000);
+  let maxAbsDiff = 0;
+  const barData = [];
+
+  for (const mtg of MEETINGS) {
+    const mtgDate = new Date(mtg.date + 'T14:00:00-05:00');
+    if (mtgDate < cutoff) continue;
+
+    const monthsOut = (mtgDate - now) / (30.44 * 86400000);
+    const impliedRate = interpolateRate(Math.max(0, monthsOut));
+    const diff = effr - impliedRate;
+    const bps = Math.abs(diff) * 100;
+    const isCut = diff > 0;
+    const cumulMoves = diff / 0.25;
+    const fractional = bps % 25;
+    const probPct = fractional === 0 ? 100 : (fractional / 25) * 100;
+
+    const movesStr = cumulMoves.toFixed(2) + (isCut ? ' cuts' : ' hikes');
+    const bpsStr = bps.toFixed(1) + 'bp ' + (isCut ? 'cut' : 'hike');
+    const probStr = probPct.toFixed(1) + '%';
+
+    const tr = document.createElement('tr');
+    tr.className = isCut ? 'cut-row' : 'hike-row';
+    tr.innerHTML = `
+      <td class="label-col">${mtg.label}</td>
+      <td class="val">${impliedRate.toFixed(3)}%</td>
+      <td class="val">${movesStr}</td>
+      <td class="val">${bpsStr}</td>
+      <td style="text-align:center;">${probStr}</td>
+    `;
+    tbody.appendChild(tr);
+
+    maxAbsDiff = Math.max(maxAbsDiff, Math.abs(diff));
+    barData.push({ label: mtg.label.substring(3, 8), diff: Math.abs(diff), isCut });
+  }
+
+  // Render bar chart
+  for (const bar of barData) {
+    const pct = maxAbsDiff > 0 ? (bar.diff / maxAbsDiff) * 100 : 0;
+    const col = document.createElement('div');
+    col.className = 'bar-col';
+    col.innerHTML = `
+      <div class="bar" style="height:${Math.max(pct, 3)}%;background:${bar.isCut ? 'var(--text-primary)' : 'var(--positive)'}"></div>
+      <div class="bar-label">${bar.label}</div>
+    `;
+    chartEl.appendChild(col);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// Growth Section
+// ═══════════════════════════════════════════════════════════════
+
+function signalHtml(text, type) {
+  return `<span class="signal signal-${type}">${text}</span>`;
+}
+
+function growthRow(label, value, signal, signalType) {
+  return `<tr>
+    <td class="label-col">${label}</td>
+    <td class="val">${value}</td>
+    <td style="text-align:center;">${signalHtml(signal, signalType)}</td>
+  </tr>`;
+}
+
+async function loadGrowthSection() {
+  const tbody = document.getElementById('growthBody');
+  tbody.innerHTML = '<tr><td colspan="3" class="loading-msg">Loading...</td></tr>';
+  const rows = [];
+
+  // Unemployment
+  const unemp = await latest('UNRATE');
+  if (unemp != null) {
+    const sig = unemp < 4.0 ? ['Tight', 'positive'] : unemp < 5.0 ? ['Normal', 'neutral'] : ['Loose', 'negative'];
+    rows.push(growthRow('Unemployment Rate', unemp.toFixed(1) + '%', sig[0], sig[1]));
+  }
+
+  // NFP (PAYEMS — total nonfarm, in thousands)
+  const nfp = await latestTwo('PAYEMS');
+  if (nfp.now != null && nfp.prev != null) {
+    const chg = nfp.now - nfp.prev;
+    const sig = chg > 150 ? ['Strong', 'positive'] : chg > 0 ? ['Moderate', 'warn'] : ['Weak', 'negative'];
+    rows.push(growthRow('NFP Change (k)', chg.toFixed(0) + 'k', sig[0], sig[1]));
+  }
+
+  // Initial Claims
+  const claims = await latest('ICSA');
+  if (claims != null) {
+    const clK = claims / 1000;
+    const sig = clK < 225 ? ['Healthy', 'positive'] : clK < 300 ? ['Elevated', 'warn'] : ['Stress', 'negative'];
+    rows.push(growthRow('Initial Claims (k)', clK.toFixed(0) + 'k', sig[0], sig[1]));
+  }
+
+  // GDP (GDPC1 — real GDP, billions chained 2017$)
+  const gdp = await latestTwo('GDPC1');
+  if (gdp.now != null && gdp.prev != null && gdp.prev !== 0) {
+    const qoq = ((gdp.now / gdp.prev) - 1) * 400; // annualized
+    const sig = qoq > 2 ? ['Above Trend', 'positive'] : qoq > 0 ? ['Below Trend', 'warn'] : ['Contracting', 'negative'];
+    rows.push(growthRow('GDP QoQ (ann.)', qoq.toFixed(2) + '%', sig[0], sig[1]));
+  }
+
+  // Industrial Production MoM
+  const ipChg = await mom('INDPRO');
+  if (ipChg != null) {
+    const sig = ipChg > 0 ? ['Growing', 'positive'] : ['Declining', 'negative'];
+    rows.push(growthRow('Ind. Prod. MoM', ipChg.toFixed(2) + '%', sig[0], sig[1]));
+  }
+
+  // Retail Sales MoM
+  const retChg = await mom('RSAFS');
+  if (retChg != null) {
+    const sig = retChg > 0.3 ? ['Strong', 'positive'] : retChg > 0 ? ['Positive', 'warn'] : ['Weak', 'negative'];
+    rows.push(growthRow('Retail Sales MoM', retChg.toFixed(2) + '%', sig[0], sig[1]));
+  }
+
+  // LEI MoM
+  const leiChg = await mom('USALOLITONOSTSAM');
+  if (leiChg != null) {
+    const sig = leiChg > 0 ? ['Improving', 'positive'] : ['Deteriorating', 'negative'];
+    rows.push(growthRow('LEI MoM', leiChg.toFixed(2) + '%', sig[0], sig[1]));
+  }
+
+  // ISM Manufacturing (NAPM — PMI composite)
+  const ism = await latest('NAPM');
+  if (ism != null) {
+    const sig = ism > 50 ? ['Expanding', 'positive'] : ['Contracting', 'negative'];
+    rows.push(growthRow('ISM Mfg PMI', ism.toFixed(1), sig[0], sig[1]));
+  }
+
+  // ISM Services (NMFCI or use NAPMSI — non-mfg)
+  const ismSvc = await latest('NMFCI');
+  if (ismSvc != null) {
+    const sig = ismSvc > 50 ? ['Expanding', 'positive'] : ['Contracting', 'negative'];
+    rows.push(growthRow('ISM Svc PMI', ismSvc.toFixed(1), sig[0], sig[1]));
+  }
+
+  tbody.innerHTML = rows.length > 0 ? rows.join('') : '<tr><td colspan="3" class="loading-msg">No data available</td></tr>';
+  document.getElementById('growthMeta').textContent = rows.length + ' indicators';
+}
+
+// ═══════════════════════════════════════════════════════════════
+// Inflation Section
+// ═══════════════════════════════════════════════════════════════
+
+async function loadInflationSection() {
+  const tbody = document.getElementById('inflBody');
+  tbody.innerHTML = '<tr><td colspan="3" class="loading-msg">Loading...</td></tr>';
+  const rows = [];
+
+  // CPI YoY
+  const cpiYoy = await yoy('CPIAUCSL');
+  if (cpiYoy != null) {
+    const sig = cpiYoy > 3.0 ? ['Hot', 'negative'] : cpiYoy > 2.0 ? ['Above Target', 'warn'] : ['At/Below Target', 'positive'];
+    rows.push(growthRow('CPI YoY', cpiYoy.toFixed(2) + '%', sig[0], sig[1]));
+  }
+
+  // Core CPI YoY
+  const ccpiYoy = await yoy('CPILFESL');
+  if (ccpiYoy != null) {
+    const sig = ccpiYoy > 3.0 ? ['Sticky', 'negative'] : ccpiYoy > 2.0 ? ['Elevated', 'warn'] : ['Contained', 'positive'];
+    rows.push(growthRow('Core CPI YoY', ccpiYoy.toFixed(2) + '%', sig[0], sig[1]));
+  }
+
+  // PCE YoY
+  const pceYoy = await yoy('PCEPI');
+  if (pceYoy != null) {
+    const sig = pceYoy > 2.5 ? ['Above Target', 'negative'] : pceYoy > 1.5 ? ['Near Target', 'warn'] : ['Below Target', 'positive'];
+    rows.push(growthRow('PCE YoY', pceYoy.toFixed(2) + '%', sig[0], sig[1]));
+  }
+
+  // Core PCE YoY ★
+  const cpceYoy = await yoy('PCEPILFE');
+  if (cpceYoy != null) {
+    const sig = cpceYoy > 2.5 ? ['Above Target', 'negative'] : cpceYoy > 1.5 ? ['Near Target', 'warn'] : ['Below Target', 'positive'];
+    rows.push(growthRow('Core PCE YoY ★', cpceYoy.toFixed(2) + '%', sig[0], sig[1]));
+  }
+
+  // PPI YoY
+  const ppiYoy = await yoy('PPIFIS');
+  if (ppiYoy != null) {
+    const sig = ppiYoy > 3.0 ? ['Pipeline Pressure', 'negative'] : ppiYoy > 0 ? ['Moderate', 'warn'] : ['Deflationary', 'positive'];
+    rows.push(growthRow('PPI YoY', ppiYoy.toFixed(2) + '%', sig[0], sig[1]));
+  }
+
+  // 5Y Breakeven
+  const be5 = await latest('T5YIE');
+  if (be5 != null) {
+    const sig = be5 > 2.5 ? ['Unanchored', 'negative'] : be5 > 1.8 ? ['Anchored', 'positive'] : ['Deflation Risk', 'warn'];
+    rows.push(growthRow('5Y Breakeven', be5.toFixed(2) + '%', sig[0], sig[1]));
+  }
+
+  // 10Y Breakeven
+  const be10 = await latest('T10YIE');
+  if (be10 != null) {
+    const sig = be10 > 2.5 ? ['Unanchored', 'negative'] : be10 > 1.8 ? ['Anchored', 'positive'] : ['Deflation Risk', 'warn'];
+    rows.push(growthRow('10Y Breakeven', be10.toFixed(2) + '%', sig[0], sig[1]));
+  }
+
+  // UMich 1Y
+  const umich = await latest('MICH');
+  if (umich != null) {
+    const sig = umich > 4.0 ? ['Elevated', 'negative'] : umich > 2.5 ? ['Normal', 'neutral'] : ['Low', 'positive'];
+    rows.push(growthRow('UMich 1Y Exp.', umich.toFixed(1) + '%', sig[0], sig[1]));
+  }
+
+  tbody.innerHTML = rows.length > 0 ? rows.join('') : '<tr><td colspan="3" class="loading-msg">No data available</td></tr>';
+}
+
+// ═══════════════════════════════════════════════════════════════
+// Market Regime Section
+// ═══════════════════════════════════════════════════════════════
+
+async function loadRegimeSection() {
+  const tbody = document.getElementById('regimeBody');
+  tbody.innerHTML = '<tr><td colspan="3" class="loading-msg">Loading...</td></tr>';
+  const rows = [];
+
+  // 10Y yield
+  const us10 = await latest('DGS10');
+  if (us10 != null) {
+    rows.push(growthRow('10Y Yield', us10.toFixed(2) + '%', '', 'neutral'));
+  }
+
+  // 2Y yield
+  const us2 = await latest('DGS2');
+  if (us2 != null) {
+    rows.push(growthRow('2Y Yield', us2.toFixed(2) + '%', '', 'neutral'));
+  }
+
+  // 10Y-2Y Spread
+  if (us10 != null && us2 != null) {
+    const spread = us10 - us2;
+    const bps = (spread * 100).toFixed(0);
+    const sig = spread < 0 ? ['Inverted', 'negative'] : spread < 0.5 ? ['Flat', 'warn'] : ['Normal', 'positive'];
+    rows.push(growthRow('10Y-2Y Spread', bps + 'bp', sig[0], sig[1]));
+  }
+
+  // 10Y-3M Spread
+  const us3m = await latest('DGS3MO');
+  if (us10 != null && us3m != null) {
+    const spread = us10 - us3m;
+    const bps = (spread * 100).toFixed(0);
+    const sig = spread < 0 ? ['Inverted', 'negative'] : spread < 0.5 ? ['Flat', 'warn'] : ['Normal', 'positive'];
+    rows.push(growthRow('10Y-3M Spread', bps + 'bp', sig[0], sig[1]));
+  }
+
+  // Fed Funds Upper
+  const ffUpper = await latest('DFEDTARU');
+  if (ffUpper != null) {
+    rows.push(growthRow('Fed Funds Upper', ffUpper.toFixed(2) + '%', '', 'neutral'));
+  }
+
+  // VIX
+  const vix = await latest('VIXCLS');
+  if (vix != null) {
+    const sig = vix > 30 ? ['Fear', 'negative'] : vix > 20 ? ['Elevated', 'warn'] : vix > 12 ? ['Normal', 'neutral'] : ['Complacent', 'positive'];
+    rows.push(growthRow('VIX', vix.toFixed(2), sig[0], sig[1]));
+  }
+
+  // DXY (Trade Weighted USD Broad)
+  const dxy = await latest('DTWEXBGS');
+  if (dxy != null) {
+    const sig = dxy > 125 ? ['Strong $', 'neutral'] : dxy > 110 ? ['Neutral', 'neutral'] : ['Weak $', 'warn'];
+    rows.push(growthRow('USD Broad Index', dxy.toFixed(2), sig[0], sig[1]));
+  }
+
+  // HY OAS
+  const hyOas = await latest('BAMLH0A0HYM2');
+  if (hyOas != null) {
+    const sig = hyOas > 500 ? ['Stress', 'negative'] : hyOas > 350 ? ['Wide', 'warn'] : ['Tight', 'positive'];
+    rows.push(growthRow('HY OAS (bp)', hyOas.toFixed(0) + 'bp', sig[0], sig[1]));
+  }
+
+  // Gold
+  const gold = await latest('GOLDAMGBD228NLBM');
+  if (gold != null) {
+    rows.push(growthRow('Gold', '$' + gold.toFixed(2), '', 'neutral'));
+  }
+
+  // WTI Oil
+  const oil = await latest('DCOILWTICO');
+  if (oil != null) {
+    rows.push(growthRow('WTI Oil', '$' + oil.toFixed(2), '', 'neutral'));
+  }
+
+  tbody.innerHTML = rows.length > 0 ? rows.join('') : '<tr><td colspan="3" class="loading-msg">No data available</td></tr>';
+  document.getElementById('regimeMeta').textContent = rows.length + ' indicators';
+}
+
+// ═══════════════════════════════════════════════════════════════
+// Dashboard Init
+// ═══════════════════════════════════════════════════════════════
+
+async function initDashboard() {
+  API_KEY = document.getElementById('apiKeyInput').value.trim();
+  if (!API_KEY) {
+    alert('Please enter a FRED API key.');
+    return;
+  }
+
+  // Save key to localStorage
+  localStorage.setItem('fred_api_key', API_KEY);
+
+  setStatus('loading', 'Fetching data...');
+
+  try {
+    // Load all sections in parallel
+    await Promise.all([
+      loadRatesSection(),
+      loadGrowthSection(),
+      loadInflationSection(),
+      loadRegimeSection(),
+    ]);
+
+    setStatus('', 'Live');
+    document.getElementById('lastUpdate').textContent =
+      'Updated: ' + new Date().toLocaleTimeString('en-GB');
+  } catch (err) {
+    console.error(err);
+    setStatus('error', 'Error: ' + err.message);
+  }
+}
+
+// Auto-load saved key
+(function () {
+  const savedKey = localStorage.getItem('fred_api_key');
+  if (savedKey) {
+    document.getElementById('apiKeyInput').value = savedKey;
+    initDashboard();
+  }
+})();
+</script>
+</body>
+</html>
