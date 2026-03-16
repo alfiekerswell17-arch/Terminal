@@ -1,0 +1,468 @@
+// ══════════════════════════════════════════════════════════════════════════════
+// AlfieKerswell: Bloomberg-Style Terminal
+// ══════════════════════════════════════════════════════════════════════════════
+// Multi-section macro dashboard combining:
+//   1. U.S. Rate Expectations (WIRP)   — top-right
+//   2. Growth & Activity               — bottom-right
+//   3. Inflation Monitor               — bottom-left
+//   4. Market Regime Summary            — top-left
+//
+// Apply to any chart — all data is fetched via request.security().
+// ══════════════════════════════════════════════════════════════════════════════
+
+//@version=6
+indicator("AlfieKerswell: Bloomberg Terminal", overlay = false, precision = 3, max_labels_count = 500)
+
+// ╔══════════════════════════════════════════════════════════════════════════╗
+// ║                         GLOBAL INPUTS                                   ║
+// ╚══════════════════════════════════════════════════════════════════════════╝
+
+group_fed = "① Rate Expectations"
+use_auto_effr = input.bool(true, "Auto-fetch EFFR", group = group_fed)
+manual_effr   = input.float(4.33, "Manual EFFR (if auto disabled)", step = 0.01, group = group_fed)
+baseline_rate = input.float(4.375, "Current Fed Midpoint (display only)", step = 0.001, group = group_fed,
+     tooltip = "Display only — not used in calculations")
+target_rate   = input.string("4.25 - 4.50", "Target Rate (display only)", group = group_fed)
+
+group_growth = "② Growth & Activity"
+show_growth  = input.bool(true, "Show Growth Section", group = group_growth)
+
+group_infl = "③ Inflation Monitor"
+show_infl  = input.bool(true, "Show Inflation Section", group = group_infl)
+
+group_regime = "④ Market Regime"
+show_regime  = input.bool(true, "Show Regime Section", group = group_regime)
+
+group_style = "Visual Style"
+bg_color     = input.color(color.new(#000000, 10), "Table Background",    group = group_style)
+text_color   = input.color(#ff9800, "Metric Text Color",                   group = group_style)
+header_color = input.color(color.white, "Header Text Color",               group = group_style)
+bar_color    = input.color(#ff9800, "Forward Curve Color",                 group = group_style)
+pos_color    = input.color(color.new(#26a69a, 20), "Positive / Expansion", group = group_style)
+neg_color    = input.color(color.new(#ef5350, 20), "Negative / Contraction", group = group_style)
+neutral_clr  = input.color(color.new(color.gray, 40), "Neutral",           group = group_style)
+
+// ╔══════════════════════════════════════════════════════════════════════════╗
+// ║              SECTION 1 — RATE EXPECTATIONS (WIRP)                       ║
+// ╚══════════════════════════════════════════════════════════════════════════╝
+
+// ———————————————————— Auto-fetch EFFR ————————————————————
+effr_daily     = request.security("FRED:DFF", "D", close, lookahead = barmerge.lookahead_on)
+effective_rate = use_auto_effr ? effr_daily : manual_effr
+
+// ———————————————————— Meeting Schedule ————————————————————
+get_meeting_time(y, m, d) => timestamp("America/New_York", y, m, d, 14, 0)
+
+var meeting_times = array.from(
+     get_meeting_time(2025, 12, 10), get_meeting_time(2026,  1, 28),
+     get_meeting_time(2026,  3, 18), get_meeting_time(2026,  4, 29),
+     get_meeting_time(2026,  6, 17), get_meeting_time(2026,  7, 29),
+     get_meeting_time(2026,  9, 16), get_meeting_time(2026, 10, 28),
+     get_meeting_time(2026, 12,  9), get_meeting_time(2027,  1, 27),
+     get_meeting_time(2027,  3, 17), get_meeting_time(2027,  4, 27)
+     )
+
+var meeting_codes = array.from(
+     "Z2025", "F2026", "H2026", "J2026", "M2026", "N2026",
+     "U2026", "V2026", "Z2026", "F2027", "H2027", "J2027"
+     )
+
+var meeting_labels = array.from(
+     "10/12/25", "28/01/26", "18/03/26", "29/04/26", "17/06/26", "29/07/26",
+     "16/09/26", "28/10/26", "09/12/26", "27/01/27", "17/03/27", "27/04/27"
+     )
+
+// ———————————————————— WIRP Engine ————————————————————
+get_wirp_metrics(code, current_effr) =>
+    ticker       = "CBOT:ZQ" + code
+    p            = request.security(ticker, timeframe.period, close, ignore_invalid_symbol = true)
+    implied_rate = 100.0 - p
+    diff         = current_effr - implied_rate
+    bps          = math.abs(diff) * 100
+    is_cut       = diff > 0
+    cumul_moves  = diff / 0.25
+    fractional   = bps % 25
+    prob_pct     = fractional == 0.0 ? 100.0 : (fractional / 25.0 * 100.0)
+    [implied_rate, cumul_moves, prob_pct, diff, bps, is_cut]
+
+// ———————————————————— Forward Curve Histogram ————————————————————
+[i01, h01, p01, d01, b01, c01] = get_wirp_metrics(array.get(meeting_codes,  0), effective_rate)
+[i02, h02, p02, d02, b02, c02] = get_wirp_metrics(array.get(meeting_codes,  1), effective_rate)
+[i03, h03, p03, d03, b03, c03] = get_wirp_metrics(array.get(meeting_codes,  2), effective_rate)
+[i04, h04, p04, d04, b04, c04] = get_wirp_metrics(array.get(meeting_codes,  3), effective_rate)
+[i05, h05, p05, d05, b05, c05] = get_wirp_metrics(array.get(meeting_codes,  4), effective_rate)
+[i06, h06, p06, d06, b06, c06] = get_wirp_metrics(array.get(meeting_codes,  5), effective_rate)
+[i07, h07, p07, d07, b07, c07] = get_wirp_metrics(array.get(meeting_codes,  6), effective_rate)
+[i08, h08, p08, d08, b08, c08] = get_wirp_metrics(array.get(meeting_codes,  7), effective_rate)
+[i09, h09, p09, d09, b09, c09] = get_wirp_metrics(array.get(meeting_codes,  8), effective_rate)
+[i10, h10, p10, d10, b10, c10] = get_wirp_metrics(array.get(meeting_codes,  9), effective_rate)
+[i11, h11, p11, d11, b11, c11] = get_wirp_metrics(array.get(meeting_codes, 10), effective_rate)
+[i12, h12, p12, d12, b12, c12] = get_wirp_metrics(array.get(meeting_codes, 11), effective_rate)
+
+plot(-d01, "M1",  color = bar_color, style = plot.style_columns, offset = -11)
+plot(-d02, "M2",  color = bar_color, style = plot.style_columns, offset = -9)
+plot(-d03, "M3",  color = bar_color, style = plot.style_columns, offset = -7)
+plot(-d04, "M4",  color = bar_color, style = plot.style_columns, offset = -5)
+plot(-d05, "M5",  color = bar_color, style = plot.style_columns, offset = -3)
+plot(-d06, "M6",  color = bar_color, style = plot.style_columns, offset = -1)
+plot(-d07, "M7",  color = bar_color, style = plot.style_columns, offset =  1)
+plot(-d08, "M8",  color = bar_color, style = plot.style_columns, offset =  3)
+plot(-d09, "M9",  color = bar_color, style = plot.style_columns, offset =  5)
+plot(-d10, "M10", color = bar_color, style = plot.style_columns, offset =  7)
+plot(-d11, "M11", color = bar_color, style = plot.style_columns, offset =  9)
+plot(-d12, "M12", color = bar_color, style = plot.style_columns, offset = 11)
+
+hline(0, "Baseline", color = color.new(color.gray, 50), linestyle = hline.style_dashed)
+
+// ╔══════════════════════════════════════════════════════════════════════════╗
+// ║              SECTION 2 — GROWTH & ACTIVITY                              ║
+// ╚══════════════════════════════════════════════════════════════════════════╝
+
+// ISM Manufacturing PMI
+ism_mfg      = request.security("FRED:MANEMP",  "M", close, lookahead = barmerge.lookahead_on)
+// ISM Services PMI (non-manufacturing)
+ism_svc      = request.security("FRED:NMFCI",   "M", close, lookahead = barmerge.lookahead_on)
+// Nonfarm Payrolls (monthly change)
+nfp          = request.security("FRED:PAYEMS",  "M", close, lookahead = barmerge.lookahead_on)
+nfp_prev     = request.security("FRED:PAYEMS",  "M", close[1], lookahead = barmerge.lookahead_on)
+nfp_chg      = nfp - nfp_prev
+// Unemployment Rate
+unemp        = request.security("FRED:UNRATE",  "M", close, lookahead = barmerge.lookahead_on)
+// Real GDP QoQ annualized
+gdp_now      = request.security("FRED:GDPC1",   "M", close, lookahead = barmerge.lookahead_on)
+gdp_prev     = request.security("FRED:GDPC1",   "M", close[1], lookahead = barmerge.lookahead_on)
+gdp_qoq      = gdp_prev != 0 ? ((gdp_now / gdp_prev) - 1) * 100 : na
+// Initial Jobless Claims (weekly)
+claims       = request.security("FRED:ICSA",    "W", close, lookahead = barmerge.lookahead_on)
+// Conference Board Leading Economic Index
+lei          = request.security("FRED:USALOLITONOSTSAM", "M", close, lookahead = barmerge.lookahead_on)
+lei_prev     = request.security("FRED:USALOLITONOSTSAM", "M", close[1], lookahead = barmerge.lookahead_on)
+lei_chg      = lei_prev != 0 ? ((lei / lei_prev) - 1) * 100 : na
+// Industrial Production
+indpro       = request.security("FRED:INDPRO",  "M", close, lookahead = barmerge.lookahead_on)
+indpro_prev  = request.security("FRED:INDPRO",  "M", close[1], lookahead = barmerge.lookahead_on)
+indpro_chg   = indpro_prev != 0 ? ((indpro / indpro_prev) - 1) * 100 : na
+// Retail Sales MoM
+retail       = request.security("FRED:RSAFS",   "M", close, lookahead = barmerge.lookahead_on)
+retail_prev  = request.security("FRED:RSAFS",   "M", close[1], lookahead = barmerge.lookahead_on)
+retail_chg   = retail_prev != 0 ? ((retail / retail_prev) - 1) * 100 : na
+
+// ╔══════════════════════════════════════════════════════════════════════════╗
+// ║              SECTION 3 — INFLATION MONITOR                              ║
+// ╚══════════════════════════════════════════════════════════════════════════╝
+
+// CPI YoY
+cpi_now     = request.security("FRED:CPIAUCSL", "M", close, lookahead = barmerge.lookahead_on)
+cpi_12      = request.security("FRED:CPIAUCSL", "M", close[12], lookahead = barmerge.lookahead_on)
+cpi_yoy     = cpi_12 != 0 ? ((cpi_now / cpi_12) - 1) * 100 : na
+// Core CPI YoY
+ccpi_now    = request.security("FRED:CPILFESL", "M", close, lookahead = barmerge.lookahead_on)
+ccpi_12     = request.security("FRED:CPILFESL", "M", close[12], lookahead = barmerge.lookahead_on)
+ccpi_yoy    = ccpi_12 != 0 ? ((ccpi_now / ccpi_12) - 1) * 100 : na
+// PCE YoY
+pce_now     = request.security("FRED:PCEPI",    "M", close, lookahead = barmerge.lookahead_on)
+pce_12      = request.security("FRED:PCEPI",    "M", close[12], lookahead = barmerge.lookahead_on)
+pce_yoy     = pce_12 != 0 ? ((pce_now / pce_12) - 1) * 100 : na
+// Core PCE YoY (Fed's preferred gauge)
+cpce_now    = request.security("FRED:PCEPILFE", "M", close, lookahead = barmerge.lookahead_on)
+cpce_12     = request.security("FRED:PCEPILFE", "M", close[12], lookahead = barmerge.lookahead_on)
+cpce_yoy    = cpce_12 != 0 ? ((cpce_now / cpce_12) - 1) * 100 : na
+// 5Y Breakeven Inflation
+be5y        = request.security("FRED:T5YIE",    "D", close, lookahead = barmerge.lookahead_on)
+// 10Y Breakeven Inflation
+be10y       = request.security("FRED:T10YIE",   "D", close, lookahead = barmerge.lookahead_on)
+// U of Michigan Inflation Expectations (1Y)
+umich_1y    = request.security("FRED:MICH",     "M", close, lookahead = barmerge.lookahead_on)
+// PPI YoY (Final Demand)
+ppi_now     = request.security("FRED:PPIFIS",   "M", close, lookahead = barmerge.lookahead_on)
+ppi_12      = request.security("FRED:PPIFIS",   "M", close[12], lookahead = barmerge.lookahead_on)
+ppi_yoy     = ppi_12 != 0 ? ((ppi_now / ppi_12) - 1) * 100 : na
+
+// ╔══════════════════════════════════════════════════════════════════════════╗
+// ║              SECTION 4 — MARKET REGIME SUMMARY                          ║
+// ╚══════════════════════════════════════════════════════════════════════════╝
+
+// Yield curve: 10Y-2Y spread
+us10y = request.security("TVC:US10Y", "D", close, lookahead = barmerge.lookahead_on)
+us02y = request.security("TVC:US02Y", "D", close, lookahead = barmerge.lookahead_on)
+us10y_2y = us10y - us02y
+// 10Y-3M spread
+us3m  = request.security("TVC:US03MY", "D", close, lookahead = barmerge.lookahead_on)
+us10y_3m = us10y - us3m
+// DXY
+dxy   = request.security("TVC:DXY", "D", close, lookahead = barmerge.lookahead_on)
+// VIX
+vix   = request.security("TVC:VIX", "D", close, lookahead = barmerge.lookahead_on)
+// Credit spread proxy: ICE BofA US HY OAS
+hy_oas = request.security("FRED:BAMLH0A0HYM2", "D", close, lookahead = barmerge.lookahead_on)
+// Gold
+gold   = request.security("TVC:GOLD", "D", close, lookahead = barmerge.lookahead_on)
+// Oil (WTI)
+wti    = request.security("TVC:USOIL", "D", close, lookahead = barmerge.lookahead_on)
+// Fed Funds Rate (upper bound)
+ff_upper = request.security("FRED:DFEDTARU", "D", close, lookahead = barmerge.lookahead_on)
+
+// ╔══════════════════════════════════════════════════════════════════════════╗
+// ║                        TABLE RENDERING                                  ║
+// ╚══════════════════════════════════════════════════════════════════════════╝
+
+// ———————— Helpers ————————
+fmt(val, f) => str.tostring(val, f)
+pct_fmt(val) => fmt(val, "#.00") + "%"
+bps_fmt(val) => fmt(val * 100, "#.0") + "bp"
+
+val_color(val, threshold, invert) =>
+    if na(val)
+        neutral_clr
+    else
+        bool above = val > threshold
+        if invert
+            above ? neg_color : pos_color
+        else
+            above ? pos_color : neg_color
+
+diff_cell_color(is_cut) =>
+    is_cut ? color.new(color.red, 60) : color.new(color.green, 60)
+
+section_header_bg = color.new(#1565c0, 20)
+col_header_bg     = color.new(color.blue, 60)
+
+// ———————— WIRP Table (top-right) ————————
+var table wirpBox = table.new(
+     position.top_right, 5, 16,
+     border_width = 1, frame_color = color.white, border_color = color.new(color.gray, 80)
+     )
+
+if barstate.islast
+    // Title row
+    table.cell(wirpBox, 0, 0, "U.S. RATE EXPECTATIONS", text_color = header_color,
+         bgcolor = section_header_bg, text_halign = text.align_left)
+    table.cell(wirpBox, 1, 0, "", bgcolor = section_header_bg)
+    table.cell(wirpBox, 2, 0, "EFFR: " + pct_fmt(effective_rate), text_color = text_color,
+         bgcolor = section_header_bg)
+    table.cell(wirpBox, 3, 0, "Target:", text_color = header_color, bgcolor = section_header_bg)
+    table.cell(wirpBox, 4, 0, target_rate, text_color = text_color, bgcolor = section_header_bg)
+
+    // Column headers
+    table.cell(wirpBox, 0, 1, "Meeting",      text_color = header_color, bgcolor = col_header_bg)
+    table.cell(wirpBox, 1, 1, "Cumul Moves",  text_color = header_color, bgcolor = col_header_bg)
+    table.cell(wirpBox, 2, 1, "% Next Move",  text_color = header_color, bgcolor = col_header_bg)
+    table.cell(wirpBox, 3, 1, "Total Δ bps",  text_color = header_color, bgcolor = col_header_bg)
+    table.cell(wirpBox, 4, 1, "Implied Rate", text_color = header_color, bgcolor = col_header_bg)
+
+    int row_count = 2
+    for i = 0 to array.size(meeting_times) - 1
+        if timenow < array.get(meeting_times, i) + 3 * 86400000
+            [imp, moves, prob, diff, bps, is_cut] = get_wirp_metrics(array.get(meeting_codes, i), effective_rate)
+            moves_str = fmt(moves, "#.00") + (is_cut ? " cuts" : " hikes")
+            bps_str   = fmt(bps, "#.0") + "bp " + (is_cut ? "cut" : "hike")
+            prob_str  = fmt(prob, "#.0") + "%"
+
+            table.cell(wirpBox, 0, row_count, array.get(meeting_labels, i),
+                 text_color = text_color, bgcolor = bg_color, text_halign = text.align_left)
+            table.cell(wirpBox, 1, row_count, moves_str,
+                 text_color = text_color, bgcolor = bg_color)
+            table.cell(wirpBox, 2, row_count, prob_str,
+                 text_color = text_color, bgcolor = bg_color)
+            table.cell(wirpBox, 3, row_count, bps_str,
+                 text_color = text_color, bgcolor = diff_cell_color(is_cut))
+            table.cell(wirpBox, 4, row_count, fmt(imp, "#.000") + "%",
+                 text_color = text_color, bgcolor = bg_color)
+            row_count := row_count + 1
+
+// ———————— Growth Table (bottom-right) ————————
+var table growthBox = table.new(
+     position.bottom_right, 3, 12,
+     border_width = 1, frame_color = color.white, border_color = color.new(color.gray, 80)
+     )
+
+if barstate.islast and show_growth
+    table.cell(growthBox, 0, 0, "GROWTH & ACTIVITY", text_color = header_color,
+         bgcolor = section_header_bg, text_halign = text.align_left)
+    table.cell(growthBox, 1, 0, "", bgcolor = section_header_bg)
+    table.cell(growthBox, 2, 0, "", bgcolor = section_header_bg)
+
+    table.cell(growthBox, 0, 1, "Indicator",  text_color = header_color, bgcolor = col_header_bg)
+    table.cell(growthBox, 1, 1, "Value",      text_color = header_color, bgcolor = col_header_bg)
+    table.cell(growthBox, 2, 1, "Signal",     text_color = header_color, bgcolor = col_header_bg)
+
+    // ISM Manufacturing
+    ism_mfg_signal = ism_mfg > 50 ? "Expanding" : "Contracting"
+    table.cell(growthBox, 0, 2, "ISM Mfg PMI",   text_color = text_color, bgcolor = bg_color, text_halign = text.align_left)
+    table.cell(growthBox, 1, 2, fmt(ism_mfg, "#.0"), text_color = text_color, bgcolor = bg_color)
+    table.cell(growthBox, 2, 2, ism_mfg_signal,  text_color = header_color, bgcolor = val_color(ism_mfg, 50, false))
+
+    // ISM Services
+    ism_svc_signal = ism_svc > 50 ? "Expanding" : "Contracting"
+    table.cell(growthBox, 0, 3, "ISM Svc PMI",   text_color = text_color, bgcolor = bg_color, text_halign = text.align_left)
+    table.cell(growthBox, 1, 3, fmt(ism_svc, "#.0"), text_color = text_color, bgcolor = bg_color)
+    table.cell(growthBox, 2, 3, ism_svc_signal,  text_color = header_color, bgcolor = val_color(ism_svc, 50, false))
+
+    // NFP Change
+    nfp_signal = nfp_chg > 150 ? "Strong" : nfp_chg > 0 ? "Moderate" : "Weak"
+    table.cell(growthBox, 0, 4, "NFP Chg (k)",   text_color = text_color, bgcolor = bg_color, text_halign = text.align_left)
+    table.cell(growthBox, 1, 4, fmt(nfp_chg, "#.0") + "k", text_color = text_color, bgcolor = bg_color)
+    table.cell(growthBox, 2, 4, nfp_signal,      text_color = header_color, bgcolor = val_color(nfp_chg, 0, false))
+
+    // Unemployment
+    unemp_signal = unemp < 4.0 ? "Tight" : unemp < 5.0 ? "Normal" : "Loose"
+    table.cell(growthBox, 0, 5, "Unemployment",   text_color = text_color, bgcolor = bg_color, text_halign = text.align_left)
+    table.cell(growthBox, 1, 5, pct_fmt(unemp),   text_color = text_color, bgcolor = bg_color)
+    table.cell(growthBox, 2, 5, unemp_signal,     text_color = header_color, bgcolor = val_color(unemp, 5.0, true))
+
+    // GDP QoQ
+    gdp_signal = na(gdp_qoq) ? "N/A" : gdp_qoq > 2.0 ? "Above Trend" : gdp_qoq > 0 ? "Below Trend" : "Contracting"
+    table.cell(growthBox, 0, 6, "GDP QoQ (ann.)", text_color = text_color, bgcolor = bg_color, text_halign = text.align_left)
+    table.cell(growthBox, 1, 6, na(gdp_qoq) ? "—" : pct_fmt(gdp_qoq), text_color = text_color, bgcolor = bg_color)
+    table.cell(growthBox, 2, 6, gdp_signal,       text_color = header_color, bgcolor = val_color(gdp_qoq, 0, false))
+
+    // Jobless Claims
+    claims_signal = claims < 225 ? "Healthy" : claims < 300 ? "Elevated" : "Stress"
+    table.cell(growthBox, 0, 7, "Init. Claims (k)", text_color = text_color, bgcolor = bg_color, text_halign = text.align_left)
+    table.cell(growthBox, 1, 7, fmt(claims, "#.0") + "k", text_color = text_color, bgcolor = bg_color)
+    table.cell(growthBox, 2, 7, claims_signal,    text_color = header_color, bgcolor = val_color(claims, 300, true))
+
+    // Industrial Production MoM
+    indpro_signal = na(indpro_chg) ? "N/A" : indpro_chg > 0 ? "Growing" : "Declining"
+    table.cell(growthBox, 0, 8, "Ind. Prod. MoM", text_color = text_color, bgcolor = bg_color, text_halign = text.align_left)
+    table.cell(growthBox, 1, 8, na(indpro_chg) ? "—" : pct_fmt(indpro_chg), text_color = text_color, bgcolor = bg_color)
+    table.cell(growthBox, 2, 8, indpro_signal,    text_color = header_color, bgcolor = val_color(indpro_chg, 0, false))
+
+    // Retail Sales MoM
+    retail_signal = na(retail_chg) ? "N/A" : retail_chg > 0.3 ? "Strong" : retail_chg > 0 ? "Positive" : "Weak"
+    table.cell(growthBox, 0, 9, "Retail Sales MoM", text_color = text_color, bgcolor = bg_color, text_halign = text.align_left)
+    table.cell(growthBox, 1, 9, na(retail_chg) ? "—" : pct_fmt(retail_chg), text_color = text_color, bgcolor = bg_color)
+    table.cell(growthBox, 2, 9, retail_signal,    text_color = header_color, bgcolor = val_color(retail_chg, 0, false))
+
+    // LEI MoM
+    lei_signal = na(lei_chg) ? "N/A" : lei_chg > 0 ? "Improving" : "Deteriorating"
+    table.cell(growthBox, 0, 10, "LEI MoM",       text_color = text_color, bgcolor = bg_color, text_halign = text.align_left)
+    table.cell(growthBox, 1, 10, na(lei_chg) ? "—" : pct_fmt(lei_chg), text_color = text_color, bgcolor = bg_color)
+    table.cell(growthBox, 2, 10, lei_signal,      text_color = header_color, bgcolor = val_color(lei_chg, 0, false))
+
+// ———————— Inflation Table (bottom-left) ————————
+var table inflBox = table.new(
+     position.bottom_left, 3, 11,
+     border_width = 1, frame_color = color.white, border_color = color.new(color.gray, 80)
+     )
+
+if barstate.islast and show_infl
+    table.cell(inflBox, 0, 0, "INFLATION MONITOR", text_color = header_color,
+         bgcolor = section_header_bg, text_halign = text.align_left)
+    table.cell(inflBox, 1, 0, "", bgcolor = section_header_bg)
+    table.cell(inflBox, 2, 0, "Target: 2.0%", text_color = text_color, bgcolor = section_header_bg)
+
+    table.cell(inflBox, 0, 1, "Measure",    text_color = header_color, bgcolor = col_header_bg)
+    table.cell(inflBox, 1, 1, "YoY / Level", text_color = header_color, bgcolor = col_header_bg)
+    table.cell(inflBox, 2, 1, "Signal",     text_color = header_color, bgcolor = col_header_bg)
+
+    // CPI YoY
+    cpi_signal = na(cpi_yoy) ? "N/A" : cpi_yoy > 3.0 ? "Hot" : cpi_yoy > 2.0 ? "Above Target" : "At/Below Target"
+    table.cell(inflBox, 0, 2, "CPI YoY",        text_color = text_color, bgcolor = bg_color, text_halign = text.align_left)
+    table.cell(inflBox, 1, 2, na(cpi_yoy) ? "—" : pct_fmt(cpi_yoy), text_color = text_color, bgcolor = bg_color)
+    table.cell(inflBox, 2, 2, cpi_signal,       text_color = header_color, bgcolor = val_color(cpi_yoy, 3.0, true))
+
+    // Core CPI YoY
+    ccpi_signal = na(ccpi_yoy) ? "N/A" : ccpi_yoy > 3.0 ? "Sticky" : ccpi_yoy > 2.0 ? "Elevated" : "Contained"
+    table.cell(inflBox, 0, 3, "Core CPI YoY",   text_color = text_color, bgcolor = bg_color, text_halign = text.align_left)
+    table.cell(inflBox, 1, 3, na(ccpi_yoy) ? "—" : pct_fmt(ccpi_yoy), text_color = text_color, bgcolor = bg_color)
+    table.cell(inflBox, 2, 3, ccpi_signal,      text_color = header_color, bgcolor = val_color(ccpi_yoy, 3.0, true))
+
+    // PCE YoY
+    pce_signal = na(pce_yoy) ? "N/A" : pce_yoy > 2.5 ? "Above Target" : pce_yoy > 1.5 ? "Near Target" : "Below Target"
+    table.cell(inflBox, 0, 4, "PCE YoY",        text_color = text_color, bgcolor = bg_color, text_halign = text.align_left)
+    table.cell(inflBox, 1, 4, na(pce_yoy) ? "—" : pct_fmt(pce_yoy), text_color = text_color, bgcolor = bg_color)
+    table.cell(inflBox, 2, 4, pce_signal,       text_color = header_color, bgcolor = val_color(pce_yoy, 2.5, true))
+
+    // Core PCE YoY (Fed's preferred)
+    cpce_signal = na(cpce_yoy) ? "N/A" : cpce_yoy > 2.5 ? "Above Target" : cpce_yoy > 1.5 ? "Near Target" : "Below Target"
+    table.cell(inflBox, 0, 5, "Core PCE YoY ★", text_color = text_color, bgcolor = bg_color, text_halign = text.align_left)
+    table.cell(inflBox, 1, 5, na(cpce_yoy) ? "—" : pct_fmt(cpce_yoy), text_color = text_color, bgcolor = bg_color)
+    table.cell(inflBox, 2, 5, cpce_signal,      text_color = header_color, bgcolor = val_color(cpce_yoy, 2.5, true))
+
+    // PPI YoY
+    ppi_signal = na(ppi_yoy) ? "N/A" : ppi_yoy > 3.0 ? "Pipeline Pressure" : ppi_yoy > 0 ? "Moderate" : "Deflationary"
+    table.cell(inflBox, 0, 6, "PPI YoY",        text_color = text_color, bgcolor = bg_color, text_halign = text.align_left)
+    table.cell(inflBox, 1, 6, na(ppi_yoy) ? "—" : pct_fmt(ppi_yoy), text_color = text_color, bgcolor = bg_color)
+    table.cell(inflBox, 2, 6, ppi_signal,       text_color = header_color, bgcolor = val_color(ppi_yoy, 3.0, true))
+
+    // 5Y Breakeven
+    be5_signal = na(be5y) ? "N/A" : be5y > 2.5 ? "Unanchored" : be5y > 1.8 ? "Anchored" : "Deflation Risk"
+    table.cell(inflBox, 0, 7, "5Y Breakeven",   text_color = text_color, bgcolor = bg_color, text_halign = text.align_left)
+    table.cell(inflBox, 1, 7, na(be5y) ? "—" : pct_fmt(be5y), text_color = text_color, bgcolor = bg_color)
+    table.cell(inflBox, 2, 7, be5_signal,       text_color = header_color, bgcolor = val_color(be5y, 2.5, true))
+
+    // 10Y Breakeven
+    be10_signal = na(be10y) ? "N/A" : be10y > 2.5 ? "Unanchored" : be10y > 1.8 ? "Anchored" : "Deflation Risk"
+    table.cell(inflBox, 0, 8, "10Y Breakeven",  text_color = text_color, bgcolor = bg_color, text_halign = text.align_left)
+    table.cell(inflBox, 1, 8, na(be10y) ? "—" : pct_fmt(be10y), text_color = text_color, bgcolor = bg_color)
+    table.cell(inflBox, 2, 8, be10_signal,      text_color = header_color, bgcolor = val_color(be10y, 2.5, true))
+
+    // UMich 1Y Expectations
+    umich_signal = na(umich_1y) ? "N/A" : umich_1y > 4.0 ? "Elevated" : umich_1y > 2.5 ? "Normal" : "Low"
+    table.cell(inflBox, 0, 9, "UMich 1Y Exp.",  text_color = text_color, bgcolor = bg_color, text_halign = text.align_left)
+    table.cell(inflBox, 1, 9, na(umich_1y) ? "—" : pct_fmt(umich_1y), text_color = text_color, bgcolor = bg_color)
+    table.cell(inflBox, 2, 9, umich_signal,     text_color = header_color, bgcolor = val_color(umich_1y, 4.0, true))
+
+// ———————— Regime Table (top-left) ————————
+var table regimeBox = table.new(
+     position.top_left, 3, 11,
+     border_width = 1, frame_color = color.white, border_color = color.new(color.gray, 80)
+     )
+
+if barstate.islast and show_regime
+    table.cell(regimeBox, 0, 0, "MARKET REGIME", text_color = header_color,
+         bgcolor = section_header_bg, text_halign = text.align_left)
+    table.cell(regimeBox, 1, 0, "", bgcolor = section_header_bg)
+    table.cell(regimeBox, 2, 0, "", bgcolor = section_header_bg)
+
+    table.cell(regimeBox, 0, 1, "Indicator",  text_color = header_color, bgcolor = col_header_bg)
+    table.cell(regimeBox, 1, 1, "Level",      text_color = header_color, bgcolor = col_header_bg)
+    table.cell(regimeBox, 2, 1, "Signal",     text_color = header_color, bgcolor = col_header_bg)
+
+    // 10Y-2Y Spread
+    yc_signal = na(us10y_2y) ? "N/A" : us10y_2y < 0 ? "Inverted" : us10y_2y < 0.5 ? "Flat" : "Normal"
+    table.cell(regimeBox, 0, 2, "10Y-2Y Spread", text_color = text_color, bgcolor = bg_color, text_halign = text.align_left)
+    table.cell(regimeBox, 1, 2, na(us10y_2y) ? "—" : bps_fmt(us10y_2y), text_color = text_color, bgcolor = bg_color)
+    table.cell(regimeBox, 2, 2, yc_signal,       text_color = header_color,
+         bgcolor = us10y_2y < 0 ? neg_color : us10y_2y < 0.5 ? neutral_clr : pos_color)
+
+    // 10Y-3M Spread
+    yc3m_signal = na(us10y_3m) ? "N/A" : us10y_3m < 0 ? "Inverted" : us10y_3m < 0.5 ? "Flat" : "Normal"
+    table.cell(regimeBox, 0, 3, "10Y-3M Spread", text_color = text_color, bgcolor = bg_color, text_halign = text.align_left)
+    table.cell(regimeBox, 1, 3, na(us10y_3m) ? "—" : bps_fmt(us10y_3m), text_color = text_color, bgcolor = bg_color)
+    table.cell(regimeBox, 2, 3, yc3m_signal,     text_color = header_color,
+         bgcolor = us10y_3m < 0 ? neg_color : us10y_3m < 0.5 ? neutral_clr : pos_color)
+
+    // Fed Funds Upper
+    table.cell(regimeBox, 0, 4, "Fed Funds Upper", text_color = text_color, bgcolor = bg_color, text_halign = text.align_left)
+    table.cell(regimeBox, 1, 4, na(ff_upper) ? "—" : pct_fmt(ff_upper), text_color = text_color, bgcolor = bg_color)
+    table.cell(regimeBox, 2, 4, "",               text_color = header_color, bgcolor = bg_color)
+
+    // VIX
+    vix_signal = na(vix) ? "N/A" : vix > 30 ? "Fear" : vix > 20 ? "Elevated" : vix > 12 ? "Normal" : "Complacent"
+    table.cell(regimeBox, 0, 5, "VIX",           text_color = text_color, bgcolor = bg_color, text_halign = text.align_left)
+    table.cell(regimeBox, 1, 5, na(vix) ? "—" : fmt(vix, "#.00"), text_color = text_color, bgcolor = bg_color)
+    table.cell(regimeBox, 2, 5, vix_signal,      text_color = header_color, bgcolor = val_color(vix, 25, true))
+
+    // DXY
+    dxy_signal = na(dxy) ? "N/A" : dxy > 105 ? "Strong $" : dxy > 95 ? "Neutral" : "Weak $"
+    table.cell(regimeBox, 0, 6, "DXY",           text_color = text_color, bgcolor = bg_color, text_halign = text.align_left)
+    table.cell(regimeBox, 1, 6, na(dxy) ? "—" : fmt(dxy, "#.00"), text_color = text_color, bgcolor = bg_color)
+    table.cell(regimeBox, 2, 6, dxy_signal,      text_color = header_color, bgcolor = bg_color)
+
+    // HY OAS
+    hy_signal = na(hy_oas) ? "N/A" : hy_oas > 500 ? "Stress" : hy_oas > 350 ? "Wide" : "Tight"
+    table.cell(regimeBox, 0, 7, "HY OAS (bp)",   text_color = text_color, bgcolor = bg_color, text_halign = text.align_left)
+    table.cell(regimeBox, 1, 7, na(hy_oas) ? "—" : fmt(hy_oas, "#.0"), text_color = text_color, bgcolor = bg_color)
+    table.cell(regimeBox, 2, 7, hy_signal,       text_color = header_color, bgcolor = val_color(hy_oas, 400, true))
+
+    // Gold
+    table.cell(regimeBox, 0, 8, "Gold",          text_color = text_color, bgcolor = bg_color, text_halign = text.align_left)
+    table.cell(regimeBox, 1, 8, na(gold) ? "—" : "$" + fmt(gold, "#.00"), text_color = text_color, bgcolor = bg_color)
+    table.cell(regimeBox, 2, 8, "",              text_color = header_color, bgcolor = bg_color)
+
+    // WTI Oil
+    table.cell(regimeBox, 0, 9, "WTI Oil",       text_color = text_color, bgcolor = bg_color, text_halign = text.align_left)
+    table.cell(regimeBox, 1, 9, na(wti) ? "—" : "$" + fmt(wti, "#.00"), text_color = text_color, bgcolor = bg_color)
+    table.cell(regimeBox, 2, 9, "",              text_color = header_color, bgcolor = bg_color)

@@ -1,0 +1,142 @@
+// ══════════════════════════════════════════════════════════════════════════════
+// AlfieKerswell: U.S. Rate Expectations — Bloomberg Terminal Section
+// ══════════════════════════════════════════════════════════════════════════════
+// Standalone WIRP-style rate expectations panel.
+// Displays: forward curve histogram, cumulative moves, implied rates,
+//           probability of next incremental 25bp move.
+// ══════════════════════════════════════════════════════════════════════════════
+
+//@version=6
+indicator("AlfieKerswell: U.S. Rate Expectations", overlay = false, precision = 3)
+
+// ———————————————————— Inputs ————————————————————
+group_fed     = "Fed Settings"
+use_auto_effr = input.bool(true, "Auto-fetch EFFR", group = group_fed)
+manual_effr   = input.float(4.33, "Manual EFFR (if auto disabled)", step = 0.01, group = group_fed)
+baseline_rate = input.float(4.375, "Current Fed Midpoint (display only)", step = 0.001, group = group_fed,
+     tooltip = "Display only — not used in calculations")
+target_rate   = input.string("4.25 - 4.50", "Target Rate (display only)", group = group_fed)
+
+group_style   = "Visual Style"
+bg_color      = input.color(color.new(#000000, 10), "Table Background",   group = group_style)
+text_color    = input.color(#ff9800, "Metric Text Color",                  group = group_style)
+header_color  = input.color(color.white, "Header Text Color",              group = group_style)
+bar_color     = input.color(#ff9800, "Forward Curve Color",                group = group_style)
+
+// ———————————————————— Auto-fetch EFFR ————————————————————
+effr_daily     = request.security("FRED:DFF", "D", close, lookahead = barmerge.lookahead_on)
+effective_rate = use_auto_effr ? effr_daily : manual_effr
+
+// ———————————————————— Meeting Schedule ————————————————————
+get_meeting_time(y, m, d) => timestamp("America/New_York", y, m, d, 14, 0)
+
+var meeting_times = array.from(
+     get_meeting_time(2025, 12, 10), get_meeting_time(2026,  1, 28),
+     get_meeting_time(2026,  3, 18), get_meeting_time(2026,  4, 29),
+     get_meeting_time(2026,  6, 17), get_meeting_time(2026,  7, 29),
+     get_meeting_time(2026,  9, 16), get_meeting_time(2026, 10, 28),
+     get_meeting_time(2026, 12,  9), get_meeting_time(2027,  1, 27),
+     get_meeting_time(2027,  3, 17), get_meeting_time(2027,  4, 27)
+     )
+
+var meeting_codes = array.from(
+     "Z2025", "F2026", "H2026", "J2026", "M2026", "N2026",
+     "U2026", "V2026", "Z2026", "F2027", "H2027", "J2027"
+     )
+
+var meeting_labels = array.from(
+     "10/12/25", "28/01/26", "18/03/26", "29/04/26", "17/06/26", "29/07/26",
+     "16/09/26", "28/10/26", "09/12/26", "27/01/27", "17/03/27", "27/04/27"
+     )
+
+// ———————————————————— WIRP Calculation Engine ————————————————————
+// diff = effr - implied → positive = cuts priced, negative = hikes priced
+// cumul_moves = diff / 0.25 → signed 25bp increments
+// prob_pct = fractional bp / 25 * 100 → % chance of next incremental move
+get_wirp_metrics(code, current_effr) =>
+    ticker       = "CBOT:ZQ" + code
+    p            = request.security(ticker, timeframe.period, close, ignore_invalid_symbol = true)
+    implied_rate = 100.0 - p
+    diff         = current_effr - implied_rate
+    bps          = math.abs(diff) * 100
+    is_cut       = diff > 0
+    cumul_moves  = diff / 0.25
+    fractional   = bps % 25
+    prob_pct     = fractional == 0.0 ? 100.0 : (fractional / 25.0 * 100.0)
+    [implied_rate, cumul_moves, prob_pct, diff, bps, is_cut]
+
+// ———————————————————— Histogram ————————————————————
+[i01, h01, p01, d01, b01, c01] = get_wirp_metrics(array.get(meeting_codes,  0), effective_rate)
+[i02, h02, p02, d02, b02, c02] = get_wirp_metrics(array.get(meeting_codes,  1), effective_rate)
+[i03, h03, p03, d03, b03, c03] = get_wirp_metrics(array.get(meeting_codes,  2), effective_rate)
+[i04, h04, p04, d04, b04, c04] = get_wirp_metrics(array.get(meeting_codes,  3), effective_rate)
+[i05, h05, p05, d05, b05, c05] = get_wirp_metrics(array.get(meeting_codes,  4), effective_rate)
+[i06, h06, p06, d06, b06, c06] = get_wirp_metrics(array.get(meeting_codes,  5), effective_rate)
+[i07, h07, p07, d07, b07, c07] = get_wirp_metrics(array.get(meeting_codes,  6), effective_rate)
+[i08, h08, p08, d08, b08, c08] = get_wirp_metrics(array.get(meeting_codes,  7), effective_rate)
+[i09, h09, p09, d09, b09, c09] = get_wirp_metrics(array.get(meeting_codes,  8), effective_rate)
+[i10, h10, p10, d10, b10, c10] = get_wirp_metrics(array.get(meeting_codes,  9), effective_rate)
+[i11, h11, p11, d11, b11, c11] = get_wirp_metrics(array.get(meeting_codes, 10), effective_rate)
+[i12, h12, p12, d12, b12, c12] = get_wirp_metrics(array.get(meeting_codes, 11), effective_rate)
+
+// Negated so cuts plot BELOW zero, all orange
+plot(-d01, "M1",  color = bar_color, style = plot.style_columns, offset = -11)
+plot(-d02, "M2",  color = bar_color, style = plot.style_columns, offset = -9)
+plot(-d03, "M3",  color = bar_color, style = plot.style_columns, offset = -7)
+plot(-d04, "M4",  color = bar_color, style = plot.style_columns, offset = -5)
+plot(-d05, "M5",  color = bar_color, style = plot.style_columns, offset = -3)
+plot(-d06, "M6",  color = bar_color, style = plot.style_columns, offset = -1)
+plot(-d07, "M7",  color = bar_color, style = plot.style_columns, offset =  1)
+plot(-d08, "M8",  color = bar_color, style = plot.style_columns, offset =  3)
+plot(-d09, "M9",  color = bar_color, style = plot.style_columns, offset =  5)
+plot(-d10, "M10", color = bar_color, style = plot.style_columns, offset =  7)
+plot(-d11, "M11", color = bar_color, style = plot.style_columns, offset =  9)
+plot(-d12, "M12", color = bar_color, style = plot.style_columns, offset = 11)
+
+hline(0, "Baseline", color = color.new(color.gray, 50), linestyle = hline.style_dashed)
+
+// ———————————————————— Table ————————————————————
+var table wirpBox = table.new(
+     position.top_right, 5, 16,
+     border_width = 1, frame_color = color.white, border_color = color.new(color.gray, 80)
+     )
+
+diff_cell_color(is_cut) =>
+    is_cut ? color.new(color.red, 60) : color.new(color.green, 60)
+
+if barstate.islast
+    // Row 0: rate context
+    table.cell(wirpBox, 0, 0, "Target Rate",    text_color = header_color, bgcolor = color.new(color.gray, 50))
+    table.cell(wirpBox, 1, 0, target_rate,      text_color = text_color,   bgcolor = bg_color)
+    table.cell(wirpBox, 2, 0, "",               text_color = header_color, bgcolor = bg_color)
+    table.cell(wirpBox, 3, 0, "Effective Rate", text_color = header_color, bgcolor = color.new(color.gray, 50))
+    table.cell(wirpBox, 4, 0, str.tostring(effective_rate, "#.000") + "%",
+         text_color = text_color, bgcolor = bg_color)
+
+    // Row 1: headers
+    table.cell(wirpBox, 0, 1, "Meeting",      text_color = header_color, bgcolor = color.new(color.blue, 60))
+    table.cell(wirpBox, 1, 1, "Cumul Moves",  text_color = header_color, bgcolor = color.new(color.blue, 60))
+    table.cell(wirpBox, 2, 1, "% Next Move",  text_color = header_color, bgcolor = color.new(color.blue, 60))
+    table.cell(wirpBox, 3, 1, "Total Δ bps",  text_color = header_color, bgcolor = color.new(color.blue, 60))
+    table.cell(wirpBox, 4, 1, "Implied Rate", text_color = header_color, bgcolor = color.new(color.blue, 60))
+
+    // Rows 2+: per meeting, auto-drops 3 days after each decision
+    int row_count = 2
+    for i = 0 to array.size(meeting_times) - 1
+        if timenow < array.get(meeting_times, i) + 3 * 86400000
+            [imp, moves, prob, diff, bps, is_cut] = get_wirp_metrics(array.get(meeting_codes, i), effective_rate)
+            moves_str = str.tostring(moves, "#.00") + (is_cut ? " cuts" : " hikes")
+            bps_str   = str.tostring(bps,   "#.0") + "bp " + (is_cut ? "cut" : "hike")
+            prob_str  = str.tostring(prob,  "#.0") + "%"
+
+            table.cell(wirpBox, 0, row_count, array.get(meeting_labels, i),
+                 text_color = text_color, bgcolor = bg_color, text_halign = text.align_left)
+            table.cell(wirpBox, 1, row_count, moves_str,
+                 text_color = text_color, bgcolor = bg_color)
+            table.cell(wirpBox, 2, row_count, prob_str,
+                 text_color = text_color, bgcolor = bg_color)
+            table.cell(wirpBox, 3, row_count, bps_str,
+                 text_color = text_color, bgcolor = diff_cell_color(is_cut))
+            table.cell(wirpBox, 4, row_count, str.tostring(imp, "#.000") + "%",
+                 text_color = text_color, bgcolor = bg_color)
+            row_count := row_count + 1
