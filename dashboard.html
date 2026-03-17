@@ -1,0 +1,1001 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CFR Rates Regime Dashboard</title>
+<style>
+  :root {
+    --bg-primary: #0a0a0a;
+    --bg-secondary: #111111;
+    --bg-card: #141414;
+    --border: #1e1e1e;
+    --border-highlight: #ff9800;
+    --text-primary: #ff9800;
+    --text-header: #ffffff;
+    --text-muted: #666666;
+    --text-label: #999999;
+    --positive: #00c853;
+    --negative: #ff1744;
+    --warn: #ffab00;
+    --accent-blue: #2196f3;
+    --accent-cyan: #00bcd4;
+    --accent-magenta: #e040fb;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font-family: 'Consolas', 'SF Mono', 'Monaco', 'Courier New', monospace;
+    font-size: 12px;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── Top Bar ── */
+  .top-bar {
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 20px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .top-bar-left {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+  .logo {
+    color: var(--text-primary);
+    font-size: 18px;
+    font-weight: bold;
+    letter-spacing: 2px;
+  }
+  .logo-sub {
+    color: var(--text-header);
+    font-size: 14px;
+    font-weight: bold;
+    letter-spacing: 1px;
+  }
+  .version {
+    color: var(--text-muted);
+    font-size: 11px;
+    margin-left: 4px;
+  }
+  .top-bar-right {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+  .top-bar-right .separator { color: #333; }
+  .top-bar-right .label { color: var(--text-label); }
+  .top-bar-right .value { color: var(--text-header); font-weight: bold; }
+  .btn-refresh {
+    background: transparent;
+    border: 1px solid var(--text-muted);
+    color: var(--text-header);
+    padding: 3px 12px;
+    font-family: inherit;
+    font-size: 11px;
+    cursor: pointer;
+    letter-spacing: 1px;
+  }
+  .btn-refresh:hover { border-color: var(--text-primary); color: var(--text-primary); }
+  .btn-analysis {
+    background: var(--text-primary);
+    border: none;
+    color: #000;
+    padding: 4px 14px;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: bold;
+    cursor: pointer;
+    letter-spacing: 1px;
+  }
+  .status-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--positive);
+    display: inline-block;
+  }
+
+  /* ── Navigation ── */
+  .nav-bar {
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border);
+    padding: 0 20px;
+    display: flex;
+    gap: 0;
+  }
+  .nav-tab {
+    padding: 10px 24px;
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: bold;
+    letter-spacing: 1px;
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    transition: all 0.2s;
+  }
+  .nav-tab:hover { color: var(--text-label); }
+  .nav-tab.active {
+    color: var(--text-primary);
+    border-bottom-color: var(--text-primary);
+  }
+
+  /* ── Regime Map Container ── */
+  .regime-container {
+    padding: 20px;
+    max-width: 1600px;
+    margin: 0 auto;
+  }
+
+  .regime-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 20px;
+  }
+  .regime-title {
+    color: var(--text-header);
+    font-size: 14px;
+    font-weight: bold;
+    letter-spacing: 1px;
+  }
+  .regime-subtitle {
+    color: var(--text-muted);
+    font-size: 11px;
+    margin-top: 4px;
+  }
+  .regime-badge {
+    padding: 6px 18px;
+    font-size: 13px;
+    font-weight: bold;
+    letter-spacing: 1px;
+    border: 1px solid;
+  }
+
+  /* ── Quadrant Map ── */
+  .quadrant-wrapper {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+    margin-bottom: 20px;
+  }
+
+  .quadrant-map {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1;
+    max-width: 600px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+  }
+
+  .quadrant-cell {
+    position: absolute;
+    width: 50%;
+    height: 50%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--border);
+    transition: background 0.3s;
+  }
+  .quadrant-cell.q-goldilocks { top: 0; left: 0; }
+  .quadrant-cell.q-reflation  { top: 0; right: 0; }
+  .quadrant-cell.q-deflation  { bottom: 0; left: 0; }
+  .quadrant-cell.q-stagflation { bottom: 0; right: 0; }
+
+  .quadrant-cell .q-label {
+    font-size: 14px;
+    font-weight: bold;
+    letter-spacing: 1px;
+    margin-bottom: 4px;
+  }
+  .quadrant-cell .q-desc {
+    font-size: 10px;
+    color: var(--text-muted);
+    text-align: center;
+    max-width: 80%;
+  }
+
+  .q-goldilocks { background: rgba(0,200,83,0.06); }
+  .q-goldilocks .q-label { color: var(--positive); }
+  .q-goldilocks.active { background: rgba(0,200,83,0.18); border-color: var(--positive); }
+
+  .q-reflation { background: rgba(255,152,0,0.06); }
+  .q-reflation .q-label { color: var(--text-primary); }
+  .q-reflation.active { background: rgba(255,152,0,0.18); border-color: var(--text-primary); }
+
+  .q-deflation { background: rgba(33,150,243,0.06); }
+  .q-deflation .q-label { color: var(--accent-blue); }
+  .q-deflation.active { background: rgba(33,150,243,0.18); border-color: var(--accent-blue); }
+
+  .q-stagflation { background: rgba(255,23,68,0.06); }
+  .q-stagflation .q-label { color: var(--negative); }
+  .q-stagflation.active { background: rgba(255,23,68,0.18); border-color: var(--negative); }
+
+  /* Axis labels */
+  .axis-label {
+    position: absolute;
+    color: var(--text-muted);
+    font-size: 10px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+  }
+  .axis-x-label { bottom: -22px; left: 50%; transform: translateX(-50%); }
+  .axis-y-label { left: -30px; top: 50%; transform: translateY(-50%) rotate(-90deg); }
+  .axis-x-left { bottom: -22px; left: 10%; color: var(--accent-blue); font-size: 9px; }
+  .axis-x-right { bottom: -22px; right: 10%; color: var(--negative); font-size: 9px; }
+  .axis-y-top { left: -60px; top: 15%; transform: rotate(-90deg); color: var(--positive); font-size: 9px; }
+  .axis-y-bottom { left: -60px; bottom: 15%; transform: rotate(-90deg); color: var(--text-muted); font-size: 9px; }
+
+  /* Regime dot */
+  .regime-dot {
+    position: absolute;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--text-primary);
+    border: 2px solid var(--text-header);
+    z-index: 10;
+    transition: all 0.5s ease;
+    box-shadow: 0 0 12px rgba(255,152,0,0.6);
+  }
+  .regime-dot::after {
+    content: '';
+    position: absolute;
+    top: -4px; left: -4px;
+    width: 24px; height: 24px;
+    border-radius: 50%;
+    border: 1px solid rgba(255,152,0,0.3);
+    animation: pulse-ring 2s infinite;
+  }
+  @keyframes pulse-ring {
+    0% { transform: scale(1); opacity: 1; }
+    100% { transform: scale(1.8); opacity: 0; }
+  }
+
+  /* Trail dots */
+  .trail-dot {
+    position: absolute;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: rgba(255,152,0,0.3);
+    z-index: 5;
+  }
+
+  /* Crosshair */
+  .crosshair-h, .crosshair-v {
+    position: absolute;
+    background: rgba(255,152,0,0.15);
+  }
+  .crosshair-h { width: 100%; height: 1px; left: 0; }
+  .crosshair-v { height: 100%; width: 1px; top: 0; }
+
+  /* ── Indicators Panel ── */
+  .indicators-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .indicator-group {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    padding: 14px;
+  }
+  .indicator-group-title {
+    color: var(--text-header);
+    font-size: 11px;
+    font-weight: bold;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    margin-bottom: 10px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .indicator-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 5px 0;
+    border-bottom: 1px solid #1a1a1a;
+  }
+  .indicator-row:last-child { border-bottom: none; }
+  .ind-label { color: var(--text-label); font-size: 11px; }
+  .ind-value { color: var(--text-primary); font-weight: bold; font-size: 12px; }
+  .ind-signal {
+    font-size: 10px;
+    font-weight: bold;
+    padding: 2px 8px;
+    border-radius: 2px;
+    letter-spacing: 0.5px;
+  }
+  .sig-positive { background: rgba(0,200,83,0.15); color: var(--positive); }
+  .sig-negative { background: rgba(255,23,68,0.15); color: var(--negative); }
+  .sig-warn { background: rgba(255,171,0,0.15); color: var(--warn); }
+  .sig-neutral { background: rgba(102,102,102,0.15); color: var(--text-muted); }
+
+  /* ── Regime History ── */
+  .regime-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    padding: 16px;
+    margin-bottom: 20px;
+  }
+  .regime-history-title {
+    color: var(--text-header);
+    font-size: 11px;
+    font-weight: bold;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    margin-bottom: 12px;
+  }
+  .history-bar {
+    display: flex;
+    height: 28px;
+    border-radius: 2px;
+    overflow: hidden;
+    margin-bottom: 8px;
+  }
+  .history-segment {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 9px;
+    font-weight: bold;
+    letter-spacing: 0.5px;
+    color: rgba(255,255,255,0.8);
+    transition: flex 0.3s;
+    cursor: default;
+    position: relative;
+  }
+  .history-segment:hover { filter: brightness(1.3); }
+  .history-legend {
+    display: flex;
+    gap: 20px;
+    font-size: 10px;
+    color: var(--text-muted);
+  }
+  .legend-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    display: inline-block;
+    margin-right: 4px;
+    vertical-align: middle;
+  }
+
+  /* ── Summary Stats ── */
+  .summary-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+  .summary-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    padding: 14px;
+    text-align: center;
+  }
+  .summary-card.active-regime { border-color: var(--border-highlight); }
+  .summary-card .sc-label {
+    color: var(--text-muted);
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin-bottom: 6px;
+  }
+  .summary-card .sc-value {
+    font-size: 20px;
+    font-weight: bold;
+    letter-spacing: 1px;
+  }
+  .summary-card .sc-sub {
+    color: var(--text-muted);
+    font-size: 10px;
+    margin-top: 4px;
+  }
+
+  /* ── API Bar ── */
+  .api-bar {
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border);
+    padding: 8px 20px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 11px;
+  }
+  .api-bar label { color: var(--text-label); }
+  .api-bar input {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    color: var(--text-primary);
+    padding: 4px 10px;
+    font-family: inherit;
+    font-size: 11px;
+    width: 280px;
+  }
+  .api-bar input:focus { outline: none; border-color: var(--text-primary); }
+  .api-bar button {
+    background: var(--text-primary);
+    color: #000;
+    border: none;
+    padding: 4px 14px;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: bold;
+    cursor: pointer;
+  }
+  .api-bar button:hover { background: #ffb74d; }
+  .api-bar .hint { color: var(--text-muted); }
+
+  /* ── Loading ── */
+  .loading-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0,0,0,0.7);
+    z-index: 1000;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .loading-overlay.show { display: flex; }
+  .loading-spinner {
+    width: 40px; height: 40px;
+    border: 3px solid var(--border);
+    border-top-color: var(--text-primary);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .loading-text { color: var(--text-primary); font-size: 12px; letter-spacing: 1px; }
+
+  /* ── Scrollbar ── */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg-primary); }
+  ::-webkit-scrollbar-thumb { background: #333; border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<!-- Top Bar -->
+<div class="top-bar">
+  <div class="top-bar-left">
+    <span class="logo">CFR</span>
+    <span class="logo-sub">RATES REGIME DASHBOARD</span>
+    <span class="version">v1.0</span>
+  </div>
+  <div class="top-bar-right">
+    <span class="label">US</span>
+    <span class="separator">|</span>
+    <span class="label">NOM + REAL + INF SWAPS</span>
+    <span class="separator">|</span>
+    <span class="value" id="clock"></span>
+    <button class="btn-refresh" onclick="initDashboard()">REFRESH</button>
+    <span class="status-dot" id="statusDot"></span>
+  </div>
+</div>
+
+<!-- Navigation -->
+<div class="nav-bar">
+  <div class="nav-tab" onclick="window.location.href='index.html'">DASHBOARD</div>
+  <div class="nav-tab active">REGIME MAP</div>
+  <div class="nav-tab" style="color:#333;cursor:default;">EQUITIES</div>
+  <div class="nav-tab" style="color:#333;cursor:default;">BRIEFING</div>
+</div>
+
+<!-- API Bar -->
+<div class="api-bar">
+  <label>FRED API KEY:</label>
+  <input type="password" id="apiKeyInput" placeholder="Enter FRED API key..." />
+  <button onclick="initDashboard()">LOAD</button>
+  <span class="hint">Free key from <a href="https://fred.stlouisfed.org/docs/api/api_key.html" target="_blank" style="color:var(--accent-blue);">fred.stlouisfed.org</a></span>
+  <span class="hint" style="margin-left:auto;" id="lastUpdate"></span>
+</div>
+
+<!-- Loading Overlay -->
+<div class="loading-overlay" id="loadingOverlay">
+  <div class="loading-spinner"></div>
+  <div class="loading-text">FETCHING REGIME DATA...</div>
+</div>
+
+<!-- Main Content -->
+<div class="regime-container">
+
+  <!-- Summary Cards -->
+  <div class="summary-row" id="summaryRow">
+    <div class="summary-card" id="card-regime">
+      <div class="sc-label">Current Regime</div>
+      <div class="sc-value" id="regimeName" style="color:var(--text-muted);">--</div>
+      <div class="sc-sub" id="regimeConf">Awaiting data</div>
+    </div>
+    <div class="summary-card">
+      <div class="sc-label">Growth Score</div>
+      <div class="sc-value" id="growthScore" style="color:var(--text-muted);">--</div>
+      <div class="sc-sub" id="growthTrend">--</div>
+    </div>
+    <div class="summary-card">
+      <div class="sc-label">Inflation Score</div>
+      <div class="sc-value" id="inflScore" style="color:var(--text-muted);">--</div>
+      <div class="sc-sub" id="inflTrend">--</div>
+    </div>
+    <div class="summary-card">
+      <div class="sc-label">Yield Curve</div>
+      <div class="sc-value" id="curveValue" style="color:var(--text-muted);">--</div>
+      <div class="sc-sub" id="curveSig">--</div>
+    </div>
+  </div>
+
+  <!-- Regime History Bar -->
+  <div class="regime-history">
+    <div class="regime-history-title">REGIME HISTORY (TRAILING 12 MONTHS - SIMULATED)</div>
+    <div class="history-bar" id="historyBar"></div>
+    <div class="history-legend">
+      <span><span class="legend-dot" style="background:var(--positive);"></span>Goldilocks</span>
+      <span><span class="legend-dot" style="background:var(--text-primary);"></span>Reflation</span>
+      <span><span class="legend-dot" style="background:var(--accent-blue);"></span>Deflation</span>
+      <span><span class="legend-dot" style="background:var(--negative);"></span>Stagflation</span>
+    </div>
+  </div>
+
+  <!-- Quadrant + Indicators -->
+  <div class="quadrant-wrapper">
+
+    <!-- Quadrant Map -->
+    <div style="position:relative;padding-left:60px;padding-bottom:30px;">
+      <div class="quadrant-map" id="quadrantMap">
+        <div class="quadrant-cell q-goldilocks" id="qGoldilocks">
+          <div class="q-label">GOLDILOCKS</div>
+          <div class="q-desc">Growth up, Inflation down</div>
+        </div>
+        <div class="quadrant-cell q-reflation" id="qReflation">
+          <div class="q-label">REFLATION</div>
+          <div class="q-desc">Growth up, Inflation up</div>
+        </div>
+        <div class="quadrant-cell q-deflation" id="qDeflation">
+          <div class="q-label">DEFLATION</div>
+          <div class="q-desc">Growth down, Inflation down</div>
+        </div>
+        <div class="quadrant-cell q-stagflation" id="qStagflation">
+          <div class="q-label">STAGFLATION</div>
+          <div class="q-desc">Growth down, Inflation up</div>
+        </div>
+
+        <!-- Crosshairs -->
+        <div class="crosshair-h" id="crossH" style="top:50%;"></div>
+        <div class="crosshair-v" id="crossV" style="left:50%;"></div>
+
+        <!-- Regime Dot -->
+        <div class="regime-dot" id="regimeDot" style="top:50%;left:50%;transform:translate(-50%,-50%);"></div>
+      </div>
+
+      <!-- Axis Labels -->
+      <div class="axis-label axis-x-label">INFLATION &rarr;</div>
+      <div class="axis-label axis-x-left">&larr; LOW</div>
+      <div class="axis-label axis-x-right">HIGH &rarr;</div>
+      <div class="axis-label axis-y-top">STRONG</div>
+      <div class="axis-label axis-y-bottom">WEAK</div>
+      <div class="axis-label axis-y-label">GROWTH &rarr;</div>
+    </div>
+
+    <!-- Indicators Panel -->
+    <div class="indicators-panel">
+      <div class="indicator-group">
+        <div class="indicator-group-title">Growth Indicators</div>
+        <div id="growthIndicators">
+          <div class="indicator-row"><span class="ind-label">Loading...</span></div>
+        </div>
+      </div>
+      <div class="indicator-group">
+        <div class="indicator-group-title">Inflation Indicators</div>
+        <div id="inflIndicators">
+          <div class="indicator-row"><span class="ind-label">Loading...</span></div>
+        </div>
+      </div>
+      <div class="indicator-group">
+        <div class="indicator-group-title">Market Signals</div>
+        <div id="marketIndicators">
+          <div class="indicator-row"><span class="ind-label">Loading...</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+// FRED API
+// ═══════════════════════════════════════════════════════════════
+const FRED_BASE = 'https://api.stlouisfed.org/fred/series/observations';
+let API_KEY = '';
+
+function updateClock() {
+  const now = new Date();
+  document.getElementById('clock').textContent =
+    now.toLocaleDateString('en-GB', { day:'2-digit', month:'short', year:'numeric' }) +
+    '  ' +
+    now.toLocaleTimeString('en-GB', { hour:'2-digit', minute:'2-digit' });
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+async function fetchFred(seriesId, limit = 24) {
+  const url = `${FRED_BASE}?series_id=${seriesId}&api_key=${API_KEY}&file_type=json&sort_order=desc&limit=${limit}`;
+  const resp = await fetch(url);
+  if (!resp.ok) throw new Error(`FRED ${seriesId}: ${resp.status}`);
+  const data = await resp.json();
+  return data.observations
+    .filter(o => o.value !== '.')
+    .map(o => ({ date: o.date, value: parseFloat(o.value) }));
+}
+
+async function latest(seriesId) {
+  const obs = await fetchFred(seriesId, 2);
+  return obs.length > 0 ? obs[0].value : null;
+}
+
+async function latestTwo(seriesId) {
+  const obs = await fetchFred(seriesId, 3);
+  if (obs.length < 2) return { now: obs[0]?.value ?? null, prev: null };
+  return { now: obs[0].value, prev: obs[1].value };
+}
+
+async function yoy(seriesId) {
+  const obs = await fetchFred(seriesId, 15);
+  if (obs.length < 13) return null;
+  const now = obs[0].value;
+  const ago = obs[12].value;
+  if (ago === 0) return null;
+  return ((now / ago) - 1) * 100;
+}
+
+async function mom(seriesId) {
+  const d = await latestTwo(seriesId);
+  if (d.now == null || d.prev == null || d.prev === 0) return null;
+  return ((d.now / d.prev) - 1) * 100;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// Indicator rendering
+// ═══════════════════════════════════════════════════════════════
+
+function indRow(label, value, signal, sigClass) {
+  return `<div class="indicator-row">
+    <span class="ind-label">${label}</span>
+    <span class="ind-value">${value}</span>
+    <span class="ind-signal ${sigClass}">${signal}</span>
+  </div>`;
+}
+
+function sigClass(type) {
+  return 'sig-' + type;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// Regime Calculation
+// ═══════════════════════════════════════════════════════════════
+
+// Growth score: positive = strong growth, negative = weak
+// Inflation score: positive = high inflation, negative = low
+// Both normalized roughly to [-1, 1]
+
+async function computeRegime() {
+  const results = {
+    growth: { score: 0, count: 0, indicators: [] },
+    inflation: { score: 0, count: 0, indicators: [] },
+    market: { indicators: [] },
+  };
+
+  // ── Growth Indicators ──
+
+  // Unemployment
+  const unemp = await latest('UNRATE');
+  if (unemp != null) {
+    const score = unemp < 4.0 ? 0.8 : unemp < 4.5 ? 0.3 : unemp < 5.5 ? -0.2 : -0.8;
+    const sig = unemp < 4.0 ? ['Tight', 'positive'] : unemp < 5.0 ? ['Normal', 'neutral'] : ['Loose', 'negative'];
+    results.growth.score += score;
+    results.growth.count++;
+    results.growth.indicators.push({ label: 'Unemployment', value: unemp.toFixed(1) + '%', signal: sig[0], sigClass: sigClass(sig[1]) });
+  }
+
+  // NFP
+  const nfp = await latestTwo('PAYEMS');
+  if (nfp.now != null && nfp.prev != null) {
+    const chg = nfp.now - nfp.prev;
+    const score = chg > 200 ? 1.0 : chg > 100 ? 0.5 : chg > 0 ? 0.0 : -0.7;
+    const sig = chg > 150 ? ['Strong', 'positive'] : chg > 50 ? ['Moderate', 'warn'] : ['Weak', 'negative'];
+    results.growth.score += score;
+    results.growth.count++;
+    results.growth.indicators.push({ label: 'NFP Change', value: chg.toFixed(0) + 'k', signal: sig[0], sigClass: sigClass(sig[1]) });
+  }
+
+  // ISM Mfg
+  const ism = await latest('NAPM');
+  if (ism != null) {
+    const score = ism > 55 ? 1.0 : ism > 50 ? 0.4 : ism > 45 ? -0.3 : -1.0;
+    const sig = ism > 50 ? ['Expanding', 'positive'] : ['Contracting', 'negative'];
+    results.growth.score += score;
+    results.growth.count++;
+    results.growth.indicators.push({ label: 'ISM Manufacturing', value: ism.toFixed(1), signal: sig[0], sigClass: sigClass(sig[1]) });
+  }
+
+  // Initial Claims
+  const claims = await latest('ICSA');
+  if (claims != null) {
+    const clK = claims / 1000;
+    const score = clK < 220 ? 0.8 : clK < 260 ? 0.3 : clK < 300 ? -0.3 : -0.8;
+    const sig = clK < 225 ? ['Healthy', 'positive'] : clK < 300 ? ['Elevated', 'warn'] : ['Stress', 'negative'];
+    results.growth.score += score;
+    results.growth.count++;
+    results.growth.indicators.push({ label: 'Initial Claims', value: clK.toFixed(0) + 'k', signal: sig[0], sigClass: sigClass(sig[1]) });
+  }
+
+  // Industrial Production MoM
+  const ipChg = await mom('INDPRO');
+  if (ipChg != null) {
+    const score = ipChg > 0.3 ? 0.6 : ipChg > 0 ? 0.2 : ipChg > -0.3 ? -0.2 : -0.7;
+    const sig = ipChg > 0 ? ['Growing', 'positive'] : ['Declining', 'negative'];
+    results.growth.score += score;
+    results.growth.count++;
+    results.growth.indicators.push({ label: 'Ind. Prod. MoM', value: ipChg.toFixed(2) + '%', signal: sig[0], sigClass: sigClass(sig[1]) });
+  }
+
+  // ── Inflation Indicators ──
+
+  // CPI YoY
+  const cpiYoy = await yoy('CPIAUCSL');
+  if (cpiYoy != null) {
+    const score = cpiYoy > 4.0 ? 1.0 : cpiYoy > 3.0 ? 0.5 : cpiYoy > 2.0 ? 0.0 : -0.5;
+    const sig = cpiYoy > 3.0 ? ['Hot', 'negative'] : cpiYoy > 2.0 ? ['Above Target', 'warn'] : ['At Target', 'positive'];
+    results.inflation.score += score;
+    results.inflation.count++;
+    results.inflation.indicators.push({ label: 'CPI YoY', value: cpiYoy.toFixed(2) + '%', signal: sig[0], sigClass: sigClass(sig[1]) });
+  }
+
+  // Core PCE YoY
+  const cpceYoy = await yoy('PCEPILFE');
+  if (cpceYoy != null) {
+    const score = cpceYoy > 3.5 ? 1.0 : cpceYoy > 2.5 ? 0.5 : cpceYoy > 2.0 ? 0.0 : -0.5;
+    const sig = cpceYoy > 2.5 ? ['Above Target', 'negative'] : cpceYoy > 1.5 ? ['Near Target', 'warn'] : ['Below Target', 'positive'];
+    results.inflation.score += score;
+    results.inflation.count++;
+    results.inflation.indicators.push({ label: 'Core PCE YoY', value: cpceYoy.toFixed(2) + '%', signal: sig[0], sigClass: sigClass(sig[1]) });
+  }
+
+  // PPI YoY
+  const ppiYoy = await yoy('PPIFIS');
+  if (ppiYoy != null) {
+    const score = ppiYoy > 4.0 ? 0.8 : ppiYoy > 2.0 ? 0.3 : ppiYoy > 0 ? -0.1 : -0.6;
+    const sig = ppiYoy > 3.0 ? ['Pipeline Pressure', 'negative'] : ppiYoy > 0 ? ['Moderate', 'warn'] : ['Deflationary', 'positive'];
+    results.inflation.score += score;
+    results.inflation.count++;
+    results.inflation.indicators.push({ label: 'PPI YoY', value: ppiYoy.toFixed(2) + '%', signal: sig[0], sigClass: sigClass(sig[1]) });
+  }
+
+  // 5Y Breakeven
+  const be5 = await latest('T5YIE');
+  if (be5 != null) {
+    const score = be5 > 2.8 ? 0.8 : be5 > 2.3 ? 0.3 : be5 > 1.8 ? -0.1 : -0.6;
+    const sig = be5 > 2.5 ? ['Unanchored', 'negative'] : be5 > 1.8 ? ['Anchored', 'positive'] : ['Deflation Risk', 'warn'];
+    results.inflation.score += score;
+    results.inflation.count++;
+    results.inflation.indicators.push({ label: '5Y Breakeven', value: be5.toFixed(2) + '%', signal: sig[0], sigClass: sigClass(sig[1]) });
+  }
+
+  // UMich Expectations
+  const umich = await latest('MICH');
+  if (umich != null) {
+    const score = umich > 4.5 ? 0.9 : umich > 3.5 ? 0.4 : umich > 2.5 ? 0.0 : -0.4;
+    const sig = umich > 4.0 ? ['Elevated', 'negative'] : umich > 2.5 ? ['Normal', 'neutral'] : ['Low', 'positive'];
+    results.inflation.score += score;
+    results.inflation.count++;
+    results.inflation.indicators.push({ label: 'UMich 1Y Exp', value: umich.toFixed(1) + '%', signal: sig[0], sigClass: sigClass(sig[1]) });
+  }
+
+  // ── Market Signals ──
+
+  // 10Y-2Y
+  const us10 = await latest('DGS10');
+  const us2 = await latest('DGS2');
+  if (us10 != null && us2 != null) {
+    const spread = us10 - us2;
+    const bps = (spread * 100).toFixed(0);
+    const sig = spread < 0 ? ['Inverted', 'negative'] : spread < 0.5 ? ['Flat', 'warn'] : ['Normal', 'positive'];
+    results.market.indicators.push({ label: '10Y-2Y Spread', value: bps + 'bp', signal: sig[0], sigClass: sigClass(sig[1]) });
+
+    document.getElementById('curveValue').textContent = bps + 'bp';
+    document.getElementById('curveValue').style.color = spread < 0 ? 'var(--negative)' : spread < 0.5 ? 'var(--warn)' : 'var(--positive)';
+    document.getElementById('curveSig').textContent = sig[0];
+  }
+
+  // VIX
+  const vix = await latest('VIXCLS');
+  if (vix != null) {
+    const sig = vix > 30 ? ['Fear', 'negative'] : vix > 20 ? ['Elevated', 'warn'] : ['Calm', 'positive'];
+    results.market.indicators.push({ label: 'VIX', value: vix.toFixed(1), signal: sig[0], sigClass: sigClass(sig[1]) });
+  }
+
+  // HY OAS
+  const hyOas = await latest('BAMLH0A0HYM2');
+  if (hyOas != null) {
+    const sig = hyOas > 500 ? ['Stress', 'negative'] : hyOas > 350 ? ['Wide', 'warn'] : ['Tight', 'positive'];
+    results.market.indicators.push({ label: 'HY OAS', value: hyOas.toFixed(0) + 'bp', signal: sig[0], sigClass: sigClass(sig[1]) });
+  }
+
+  // DXY
+  const dxy = await latest('DTWEXBGS');
+  if (dxy != null) {
+    const sig = dxy > 125 ? ['Strong $', 'neutral'] : dxy > 110 ? ['Neutral', 'neutral'] : ['Weak $', 'warn'];
+    results.market.indicators.push({ label: 'USD Index', value: dxy.toFixed(1), signal: sig[0], sigClass: sigClass(sig[1]) });
+  }
+
+  // Fed Funds
+  const effr = await latest('DFF');
+  if (effr != null) {
+    results.market.indicators.push({ label: 'EFFR', value: effr.toFixed(3) + '%', signal: '', sigClass: 'sig-neutral' });
+  }
+
+  return results;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// Render
+// ═══════════════════════════════════════════════════════════════
+
+function renderIndicators(containerId, indicators) {
+  const el = document.getElementById(containerId);
+  if (indicators.length === 0) {
+    el.innerHTML = '<div class="indicator-row"><span class="ind-label" style="color:var(--text-muted);">No data</span></div>';
+    return;
+  }
+  el.innerHTML = indicators.map(i => indRow(i.label, i.value, i.signal, i.sigClass)).join('');
+}
+
+function determineRegime(growthNorm, inflNorm) {
+  if (growthNorm >= 0 && inflNorm < 0) return { name: 'GOLDILOCKS', color: 'var(--positive)', quadrant: 'qGoldilocks' };
+  if (growthNorm >= 0 && inflNorm >= 0) return { name: 'REFLATION', color: 'var(--text-primary)', quadrant: 'qReflation' };
+  if (growthNorm < 0 && inflNorm < 0) return { name: 'DEFLATION', color: 'var(--accent-blue)', quadrant: 'qDeflation' };
+  return { name: 'STAGFLATION', color: 'var(--negative)', quadrant: 'qStagflation' };
+}
+
+function positionDot(growthNorm, inflNorm) {
+  // Map [-1,1] to quadrant positions
+  // Growth: 1 = top, -1 = bottom => top% = 50 - growthNorm * 40
+  // Inflation: 1 = right, -1 = left => left% = 50 + inflNorm * 40
+  const top = 50 - (growthNorm * 40);
+  const left = 50 + (inflNorm * 40);
+  const dot = document.getElementById('regimeDot');
+  dot.style.top = Math.max(5, Math.min(95, top)) + '%';
+  dot.style.left = Math.max(5, Math.min(95, left)) + '%';
+
+  const crossH = document.getElementById('crossH');
+  const crossV = document.getElementById('crossV');
+  crossH.style.top = dot.style.top;
+  crossV.style.left = dot.style.left;
+}
+
+function renderHistoryBar() {
+  // Simulated regime history for visual display
+  const months = ['Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar'];
+  const regimes = [
+    { name: 'Reflation', color: 'var(--text-primary)', months: 2 },
+    { name: 'Stagflation', color: 'var(--negative)', months: 1 },
+    { name: 'Reflation', color: 'var(--text-primary)', months: 3 },
+    { name: 'Goldilocks', color: 'var(--positive)', months: 2 },
+    { name: 'Reflation', color: 'var(--text-primary)', months: 2 },
+    { name: 'Current', color: 'var(--text-primary)', months: 2 },
+  ];
+
+  const bar = document.getElementById('historyBar');
+  bar.innerHTML = '';
+  for (const seg of regimes) {
+    const div = document.createElement('div');
+    div.className = 'history-segment';
+    div.style.flex = seg.months;
+    div.style.background = seg.color;
+    div.textContent = seg.name;
+    bar.appendChild(div);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// Init
+// ═══════════════════════════════════════════════════════════════
+
+async function initDashboard() {
+  API_KEY = document.getElementById('apiKeyInput').value.trim();
+  if (!API_KEY) {
+    alert('Please enter a FRED API key.');
+    return;
+  }
+  localStorage.setItem('fred_api_key', API_KEY);
+
+  document.getElementById('loadingOverlay').classList.add('show');
+  document.getElementById('statusDot').style.background = 'var(--text-primary)';
+  document.getElementById('statusDot').style.animation = 'pulse 1s infinite';
+
+  try {
+    const results = await computeRegime();
+
+    // Normalize scores
+    const growthNorm = results.growth.count > 0 ? Math.max(-1, Math.min(1, results.growth.score / results.growth.count)) : 0;
+    const inflNorm = results.inflation.count > 0 ? Math.max(-1, Math.min(1, results.inflation.score / results.inflation.count)) : 0;
+
+    // Determine regime
+    const regime = determineRegime(growthNorm, inflNorm);
+
+    // Update summary cards
+    document.getElementById('regimeName').textContent = regime.name;
+    document.getElementById('regimeName').style.color = regime.color;
+    document.getElementById('regimeConf').textContent = 'Confidence: ' + (Math.max(Math.abs(growthNorm), Math.abs(inflNorm)) * 100).toFixed(0) + '%';
+    document.getElementById('card-regime').classList.add('active-regime');
+
+    document.getElementById('growthScore').textContent = (growthNorm > 0 ? '+' : '') + growthNorm.toFixed(2);
+    document.getElementById('growthScore').style.color = growthNorm > 0 ? 'var(--positive)' : 'var(--negative)';
+    document.getElementById('growthTrend').textContent = growthNorm > 0.3 ? 'Above trend' : growthNorm > -0.3 ? 'Trend' : 'Below trend';
+
+    document.getElementById('inflScore').textContent = (inflNorm > 0 ? '+' : '') + inflNorm.toFixed(2);
+    document.getElementById('inflScore').style.color = inflNorm > 0.3 ? 'var(--negative)' : inflNorm > -0.3 ? 'var(--warn)' : 'var(--positive)';
+    document.getElementById('inflTrend').textContent = inflNorm > 0.3 ? 'Above target' : inflNorm > -0.3 ? 'Near target' : 'Below target';
+
+    // Highlight active quadrant
+    document.querySelectorAll('.quadrant-cell').forEach(el => el.classList.remove('active'));
+    document.getElementById(regime.quadrant).classList.add('active');
+
+    // Position dot
+    positionDot(growthNorm, inflNorm);
+
+    // Render indicators
+    renderIndicators('growthIndicators', results.growth.indicators);
+    renderIndicators('inflIndicators', results.inflation.indicators);
+    renderIndicators('marketIndicators', results.market.indicators);
+
+    // Render history bar
+    renderHistoryBar();
+
+    // Update regime dot color
+    document.getElementById('regimeDot').style.background = regime.color;
+    document.getElementById('regimeDot').style.boxShadow = `0 0 12px ${regime.color}`;
+
+    document.getElementById('statusDot').style.background = 'var(--positive)';
+    document.getElementById('statusDot').style.animation = 'none';
+    document.getElementById('lastUpdate').textContent = 'Updated: ' + new Date().toLocaleTimeString('en-GB');
+
+  } catch (err) {
+    console.error(err);
+    document.getElementById('statusDot').style.background = 'var(--negative)';
+    document.getElementById('statusDot').style.animation = 'none';
+    alert('Error: ' + err.message);
+  }
+
+  document.getElementById('loadingOverlay').classList.remove('show');
+}
+
+// Auto-load saved key
+(function () {
+  renderHistoryBar();
+  const savedKey = localStorage.getItem('fred_api_key');
+  if (savedKey) {
+    document.getElementById('apiKeyInput').value = savedKey;
+    initDashboard();
+  }
+})();
+</script>
+</body>
+</html>
