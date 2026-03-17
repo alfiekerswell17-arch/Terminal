@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="AlfieKerswell Bloomberg-style U.S. Macro Dashboard powered by FRED API">
 <title>AlfieKerswell: Bloomberg Terminal</title>
 <style>
   :root {
@@ -22,6 +23,8 @@
     --accent-blue: #1565c0;
     --cut-bg: rgba(239,83,80,0.25);
     --hike-bg: rgba(38,166,154,0.25);
+    --glow-orange: rgba(255,152,0,0.15);
+    --glow-blue: rgba(21,101,192,0.2);
   }
 
   * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -35,6 +38,22 @@
     overflow-x: hidden;
   }
 
+  /* ── Focus & Accessibility ── */
+  :focus-visible {
+    outline: 2px solid var(--accent-blue);
+    outline-offset: 2px;
+  }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0,0,0,0);
+    border: 0;
+  }
+
   /* ── Top Bar ── */
   .top-bar {
     background: var(--bg-secondary);
@@ -46,17 +65,24 @@
     position: sticky;
     top: 0;
     z-index: 100;
+    backdrop-filter: blur(8px);
+    background: rgba(17,17,17,0.95);
+  }
+  .top-bar .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
   }
   .top-bar .title {
     color: var(--text-primary);
     font-size: 16px;
     font-weight: bold;
-    letter-spacing: 1px;
+    letter-spacing: 2px;
+    text-shadow: 0 0 20px var(--glow-orange);
   }
   .top-bar .subtitle {
     color: var(--text-muted);
     font-size: 11px;
-    margin-left: 12px;
   }
   .top-bar .status {
     display: flex;
@@ -69,14 +95,23 @@
     background: var(--positive);
     display: inline-block;
     margin-right: 6px;
+    box-shadow: 0 0 6px var(--positive);
   }
-  .top-bar .status-dot.error { background: var(--negative); }
-  .top-bar .status-dot.loading { background: var(--text-primary); animation: pulse 1s infinite; }
+  .top-bar .status-dot.error {
+    background: var(--negative);
+    box-shadow: 0 0 6px var(--negative);
+  }
+  .top-bar .status-dot.loading {
+    background: var(--text-primary);
+    box-shadow: 0 0 6px var(--text-primary);
+    animation: pulse 1s infinite;
+  }
   @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
   .top-bar .clock {
     color: var(--text-header);
     font-size: 13px;
     font-weight: bold;
+    letter-spacing: 0.5px;
   }
 
   /* ── API Key Bar ── */
@@ -87,34 +122,85 @@
     display: flex;
     align-items: center;
     gap: 12px;
+    flex-wrap: wrap;
   }
   .api-bar label {
     color: var(--text-label);
     font-size: 12px;
+    cursor: pointer;
   }
   .api-bar input {
     background: var(--bg-card);
     border: 1px solid var(--border);
     color: var(--text-primary);
-    padding: 5px 10px;
+    padding: 6px 12px;
     font-family: inherit;
     font-size: 12px;
     width: 320px;
     border-radius: 3px;
+    transition: border-color 0.2s, box-shadow 0.2s;
   }
-  .api-bar input:focus { outline: none; border-color: var(--accent-blue); }
+  .api-bar input:focus {
+    outline: none;
+    border-color: var(--accent-blue);
+    box-shadow: 0 0 8px var(--glow-blue);
+  }
   .api-bar button {
     background: var(--accent-blue);
     color: white;
     border: none;
-    padding: 5px 16px;
+    padding: 6px 18px;
     font-family: inherit;
     font-size: 12px;
     cursor: pointer;
     border-radius: 3px;
+    transition: background 0.2s, transform 0.1s;
+    letter-spacing: 0.5px;
   }
   .api-bar button:hover { background: #1976d2; }
+  .api-bar button:active { transform: scale(0.97); }
+  .api-bar button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
   .api-bar .hint {
+    color: var(--text-muted);
+    font-size: 11px;
+  }
+  .api-bar .hint a {
+    color: var(--accent-blue);
+    text-decoration: none;
+    transition: color 0.2s;
+  }
+  .api-bar .hint a:hover { color: #42a5f5; }
+
+  /* ── Refresh controls ── */
+  .refresh-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+  }
+  .refresh-controls select {
+    background: var(--bg-card);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+    font-family: inherit;
+    font-size: 11px;
+    padding: 4px 6px;
+    border-radius: 3px;
+    cursor: pointer;
+  }
+  .refresh-controls select:focus {
+    outline: none;
+    border-color: var(--accent-blue);
+  }
+  .refresh-controls .countdown {
+    color: var(--text-muted);
+    font-size: 11px;
+    min-width: 60px;
+  }
+  #lastUpdate {
     color: var(--text-muted);
     font-size: 11px;
   }
@@ -126,7 +212,7 @@
     grid-template-rows: auto auto;
     gap: 2px;
     padding: 2px;
-    min-height: calc(100vh - 80px);
+    min-height: calc(100vh - 90px);
   }
 
   /* ── Section Panels ── */
@@ -136,7 +222,21 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
+    transition: border-color 0.3s;
+    animation: fadeIn 0.4s ease-out;
   }
+  .section:hover {
+    border-color: #3a3a3a;
+  }
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .section:nth-child(1) { animation-delay: 0s; }
+  .section:nth-child(2) { animation-delay: 0.05s; }
+  .section:nth-child(3) { animation-delay: 0.1s; }
+  .section:nth-child(4) { animation-delay: 0.15s; }
+
   .section-header {
     background: var(--bg-header);
     padding: 8px 14px;
@@ -184,6 +284,7 @@
     padding: 5px 10px;
     border-bottom: 1px solid #1f1f1f;
     font-size: 12px;
+    transition: background 0.15s;
   }
   tbody tr:hover { background: rgba(255,152,0,0.05); }
   .val { text-align: right; color: var(--text-primary); font-weight: bold; }
@@ -194,11 +295,17 @@
     font-size: 11px;
     border-radius: 2px;
     padding: 2px 6px;
+    display: inline-block;
   }
   .signal-positive { background: rgba(38,166,154,0.2); color: var(--positive); }
   .signal-negative { background: rgba(239,83,80,0.2); color: var(--negative); }
   .signal-neutral  { background: rgba(136,136,136,0.15); color: var(--text-muted); }
   .signal-warn     { background: rgba(255,152,0,0.2); color: var(--text-primary); }
+
+  /* ── Trend arrows ── */
+  .trend-up { color: var(--positive); font-size: 10px; margin-left: 4px; }
+  .trend-down { color: var(--negative); font-size: 10px; margin-left: 4px; }
+  .trend-flat { color: var(--text-muted); font-size: 10px; margin-left: 4px; }
 
   /* ── WIRP specific ── */
   .wirp-context {
@@ -208,6 +315,7 @@
     background: var(--bg-secondary);
     border-bottom: 1px solid var(--border);
     font-size: 12px;
+    flex-wrap: wrap;
   }
   .wirp-context .kv { color: var(--text-muted); }
   .wirp-context .kv span { color: var(--text-primary); font-weight: bold; }
@@ -243,6 +351,7 @@
     align-items: center;
     height: 100%;
     justify-content: flex-end;
+    position: relative;
   }
   .bar {
     width: 100%;
@@ -250,8 +359,28 @@
     background: var(--text-primary);
     border-radius: 2px 2px 0 0;
     min-height: 2px;
-    transition: height 0.3s ease;
+    transition: height 0.5s cubic-bezier(0.4,0,0.2,1);
+    cursor: pointer;
   }
+  .bar:hover {
+    filter: brightness(1.3);
+  }
+  .bar-tooltip {
+    display: none;
+    position: absolute;
+    bottom: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #333;
+    color: var(--text-header);
+    padding: 3px 6px;
+    border-radius: 3px;
+    font-size: 10px;
+    white-space: nowrap;
+    z-index: 10;
+    pointer-events: none;
+  }
+  .bar-col:hover .bar-tooltip { display: block; }
   .bar-label {
     color: var(--text-muted);
     font-size: 9px;
@@ -266,6 +395,89 @@
     padding: 40px;
     font-size: 12px;
   }
+  .loading-spinner {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    border: 2px solid var(--border);
+    border-top-color: var(--text-primary);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+    vertical-align: middle;
+    margin-right: 8px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .error-msg {
+    color: var(--negative);
+    text-align: center;
+    padding: 20px;
+    font-size: 12px;
+  }
+  .error-msg button {
+    background: var(--negative);
+    color: white;
+    border: none;
+    padding: 4px 12px;
+    font-family: inherit;
+    font-size: 11px;
+    cursor: pointer;
+    border-radius: 3px;
+    margin-top: 6px;
+    transition: background 0.2s;
+  }
+  .error-msg button:hover { background: #c62828; }
+
+  /* ── Keyboard shortcut hint ── */
+  .shortcut-hint {
+    position: fixed;
+    bottom: 8px;
+    right: 12px;
+    color: var(--text-muted);
+    font-size: 10px;
+    opacity: 0.5;
+    z-index: 50;
+  }
+  kbd {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    padding: 1px 5px;
+    font-family: inherit;
+    font-size: 10px;
+  }
+
+  /* ── Summary bar ── */
+  .summary-bar {
+    display: none;
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border);
+    padding: 6px 20px;
+    gap: 24px;
+    font-size: 12px;
+    align-items: center;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+  .summary-bar.visible { display: flex; }
+  .summary-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .summary-item .s-label {
+    color: var(--text-muted);
+    font-size: 11px;
+  }
+  .summary-item .s-value {
+    color: var(--text-primary);
+    font-weight: bold;
+    font-size: 12px;
+  }
+  .summary-sep {
+    color: var(--border);
+    user-select: none;
+  }
 
   /* ── Scrollbar ── */
   ::-webkit-scrollbar { width: 6px; }
@@ -278,39 +490,85 @@
     .dashboard {
       grid-template-columns: 1fr;
     }
+    .api-bar {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .api-bar input {
+      width: 100%;
+    }
+    .refresh-controls {
+      margin-left: 0;
+    }
+    .summary-bar {
+      padding: 6px 12px;
+      gap: 16px;
+    }
+  }
+
+  @media (max-width: 600px) {
+    .top-bar {
+      padding: 8px 12px;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .top-bar .title {
+      font-size: 14px;
+    }
+    .wirp-context {
+      flex-direction: column;
+      gap: 4px;
+    }
   }
 </style>
 </head>
 <body>
 
 <!-- Top Bar -->
-<div class="top-bar">
-  <div style="display:flex;align-items:center;">
+<header class="top-bar" role="banner">
+  <div class="brand">
     <span class="title">ALFIEKERSWELL TERMINAL</span>
     <span class="subtitle">U.S. Macro Dashboard</span>
   </div>
-  <div class="status">
-    <span><span class="status-dot" id="statusDot"></span><span id="statusText" style="color:#888;font-size:11px;">Idle</span></span>
-    <span class="clock" id="clock"></span>
+  <div class="status" role="status" aria-live="polite">
+    <span><span class="status-dot" id="statusDot" aria-hidden="true"></span><span id="statusText" style="color:#888;font-size:11px;">Idle</span></span>
+    <time class="clock" id="clock"></time>
   </div>
-</div>
+</header>
 
 <!-- API Key Bar -->
-<div class="api-bar">
-  <label>FRED API Key:</label>
-  <input type="password" id="apiKeyInput" placeholder="Enter your FRED API key..." />
-  <button onclick="initDashboard()">Load Data</button>
-  <span class="hint">Free key from <a href="https://fred.stlouisfed.org/docs/api/api_key.html" target="_blank" style="color:#1565c0;">fred.stlouisfed.org</a></span>
-  <span class="hint" style="margin-left:auto;" id="lastUpdate"></span>
+<nav class="api-bar" role="toolbar" aria-label="Dashboard controls">
+  <label for="apiKeyInput">FRED API Key:</label>
+  <input type="password" id="apiKeyInput" placeholder="Enter your FRED API key..." autocomplete="off" aria-describedby="apiHint" />
+  <button id="loadBtn" onclick="initDashboard()">Load Data</button>
+  <span class="hint" id="apiHint">Free key from <a href="https://fred.stlouisfed.org/docs/api/api_key.html" target="_blank" rel="noopener noreferrer">fred.stlouisfed.org</a></span>
+  <div class="refresh-controls">
+    <label for="refreshInterval" class="sr-only">Auto-refresh interval</label>
+    <select id="refreshInterval" onchange="setAutoRefresh(this.value)" title="Auto-refresh interval">
+      <option value="0">No auto-refresh</option>
+      <option value="60">Every 1 min</option>
+      <option value="300" selected>Every 5 min</option>
+      <option value="600">Every 10 min</option>
+      <option value="1800">Every 30 min</option>
+    </select>
+    <span class="countdown" id="countdown"></span>
+    <span id="lastUpdate"></span>
+  </div>
+</nav>
+
+<!-- Summary Ticker Bar -->
+<div class="summary-bar" id="summaryBar" role="marquee" aria-label="Key indicators summary">
+  <!-- Populated by JS -->
 </div>
 
 <!-- Dashboard Grid -->
-<div class="dashboard">
+<main class="dashboard" role="main">
 
   <!-- Section 1: Rate Expectations (top-left) -->
-  <div class="section" id="ratesSection">
+  <section class="section" id="ratesSection" aria-labelledby="ratesTitle">
     <div class="section-header">
-      <h2>① U.S. RATE EXPECTATIONS</h2>
+      <h2 id="ratesTitle">① U.S. RATE EXPECTATIONS</h2>
       <span class="meta" id="ratesMeta"></span>
     </div>
     <div class="wirp-context">
@@ -319,7 +577,7 @@
       <div class="kv">Midpoint: <span id="midpointDisplay">4.375%</span></div>
     </div>
     <div class="section-body">
-      <table>
+      <table aria-label="Rate expectations by FOMC meeting">
         <thead>
           <tr>
             <th>Meeting</th>
@@ -336,18 +594,18 @@
     </div>
     <div class="chart-container">
       <h3>Forward Curve — Cumulative Cuts Priced</h3>
-      <div class="bar-chart" id="forwardCurveChart"></div>
+      <div class="bar-chart" id="forwardCurveChart" role="img" aria-label="Forward curve bar chart"></div>
     </div>
-  </div>
+  </section>
 
   <!-- Section 2: Market Regime (top-right) -->
-  <div class="section" id="regimeSection">
+  <section class="section" id="regimeSection" aria-labelledby="regimeTitle">
     <div class="section-header">
-      <h2>④ MARKET REGIME</h2>
+      <h2 id="regimeTitle">④ MARKET REGIME</h2>
       <span class="meta" id="regimeMeta"></span>
     </div>
     <div class="section-body">
-      <table>
+      <table aria-label="Market regime indicators">
         <thead>
           <tr>
             <th>Indicator</th>
@@ -360,16 +618,16 @@
         </tbody>
       </table>
     </div>
-  </div>
+  </section>
 
   <!-- Section 3: Growth & Activity (bottom-left) -->
-  <div class="section" id="growthSection">
+  <section class="section" id="growthSection" aria-labelledby="growthTitle">
     <div class="section-header">
-      <h2>② GROWTH & ACTIVITY</h2>
+      <h2 id="growthTitle">② GROWTH & ACTIVITY</h2>
       <span class="meta" id="growthMeta"></span>
     </div>
     <div class="section-body">
-      <table>
+      <table aria-label="Growth and activity indicators">
         <thead>
           <tr>
             <th>Indicator</th>
@@ -382,16 +640,16 @@
         </tbody>
       </table>
     </div>
-  </div>
+  </section>
 
   <!-- Section 4: Inflation Monitor (bottom-right) -->
-  <div class="section" id="inflSection">
+  <section class="section" id="inflSection" aria-labelledby="inflTitle">
     <div class="section-header">
-      <h2>③ INFLATION MONITOR</h2>
+      <h2 id="inflTitle">③ INFLATION MONITOR</h2>
       <span class="meta">Target: 2.0%</span>
     </div>
     <div class="section-body">
-      <table>
+      <table aria-label="Inflation monitor indicators">
         <thead>
           <tr>
             <th>Measure</th>
@@ -404,31 +662,52 @@
         </tbody>
       </table>
     </div>
-  </div>
+  </section>
 
+</main>
+
+<!-- Keyboard shortcut hint -->
+<div class="shortcut-hint" aria-hidden="true">
+  <kbd>R</kbd> Refresh &nbsp; <kbd>1-4</kbd> Focus section
 </div>
 
 <script>
 // ═══════════════════════════════════════════════════════════════
-// FRED API Data Fetcher
+// Configuration & State
 // ═══════════════════════════════════════════════════════════════
 
 const FRED_BASE = 'https://api.stlouisfed.org/fred/series/observations';
+const CACHE_TTL = 60000; // 1 minute cache
 
 let API_KEY = '';
+let refreshTimer = null;
+let countdownTimer = null;
+let countdownSec = 0;
+let isLoading = false;
 
+// Simple in-memory cache to avoid redundant API calls within short windows
+const cache = new Map();
+
+// ═══════════════════════════════════════════════════════════════
 // Clock
+// ═══════════════════════════════════════════════════════════════
+
 function updateClock() {
   const now = new Date();
-  document.getElementById('clock').textContent =
-    now.toLocaleDateString('en-GB', { day:'2-digit', month:'short', year:'numeric' }) +
+  const el = document.getElementById('clock');
+  el.textContent =
+    now.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) +
     '  ' +
-    now.toLocaleTimeString('en-GB', { hour:'2-digit', minute:'2-digit', second:'2-digit' });
+    now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  el.setAttribute('datetime', now.toISOString());
 }
 setInterval(updateClock, 1000);
 updateClock();
 
-// Status
+// ═══════════════════════════════════════════════════════════════
+// Status & UI Helpers
+// ═══════════════════════════════════════════════════════════════
+
 function setStatus(state, text) {
   const dot = document.getElementById('statusDot');
   const txt = document.getElementById('statusText');
@@ -436,31 +715,74 @@ function setStatus(state, text) {
   txt.textContent = text;
 }
 
-// Fetch FRED series — returns array of {date, value}
-async function fetchFred(seriesId, limit = 24) {
-  const url = `${FRED_BASE}?series_id=${seriesId}&api_key=${API_KEY}&file_type=json&sort_order=desc&limit=${limit}`;
-  const resp = await fetch(url);
-  if (!resp.ok) throw new Error(`FRED ${seriesId}: ${resp.status}`);
-  const data = await resp.json();
-  return data.observations
-    .filter(o => o.value !== '.')
-    .map(o => ({ date: o.date, value: parseFloat(o.value) }));
+function setLoadBtnState(loading) {
+  const btn = document.getElementById('loadBtn');
+  btn.disabled = loading;
+  btn.textContent = loading ? 'Loading...' : 'Load Data';
 }
 
-// Get latest value
+function showLoading(tbodyId, cols) {
+  const tbody = document.getElementById(tbodyId);
+  tbody.innerHTML = `<tr><td colspan="${cols}" class="loading-msg"><span class="loading-spinner"></span>Fetching data...</td></tr>`;
+}
+
+function showError(tbodyId, cols, sectionLoader) {
+  const tbody = document.getElementById(tbodyId);
+  tbody.innerHTML = `<tr><td colspan="${cols}" class="error-msg">Failed to load data<br><button onclick="${sectionLoader}">Retry</button></td></tr>`;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// FRED API Data Fetcher (with caching & retry)
+// ═══════════════════════════════════════════════════════════════
+
+async function fetchFred(seriesId, limit = 24) {
+  const cacheKey = `${seriesId}_${limit}`;
+  const cached = cache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < CACHE_TTL) {
+    return cached.data;
+  }
+
+  const url = `${FRED_BASE}?series_id=${seriesId}&api_key=${API_KEY}&file_type=json&sort_order=desc&limit=${limit}`;
+
+  let lastErr;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const resp = await fetch(url);
+      if (resp.status === 429) {
+        await new Promise(r => setTimeout(r, 1000 * (attempt + 1)));
+        continue;
+      }
+      if (!resp.ok) throw new Error(`FRED ${seriesId}: HTTP ${resp.status}`);
+      const data = await resp.json();
+      const result = data.observations
+        .filter(o => o.value !== '.')
+        .map(o => ({ date: o.date, value: parseFloat(o.value) }));
+      cache.set(cacheKey, { data: result, ts: Date.now() });
+      return result;
+    } catch (err) {
+      lastErr = err;
+      if (attempt < 2) await new Promise(r => setTimeout(r, 500 * (attempt + 1)));
+    }
+  }
+  throw lastErr;
+}
+
 async function latest(seriesId) {
   const obs = await fetchFred(seriesId, 2);
-  return obs.length > 0 ? obs[0].value : null;
+  return obs.length > 0 ? obs[0] : { value: null, date: null };
 }
 
-// Get latest + previous value
+async function latestVal(seriesId) {
+  const r = await latest(seriesId);
+  return r.value;
+}
+
 async function latestTwo(seriesId) {
   const obs = await fetchFred(seriesId, 3);
   if (obs.length < 2) return { now: obs[0]?.value ?? null, prev: null };
   return { now: obs[0].value, prev: obs[1].value };
 }
 
-// Get YoY: need 13 months of data for monthly series
 async function yoy(seriesId) {
   const obs = await fetchFred(seriesId, 15);
   if (obs.length < 13) return null;
@@ -470,11 +792,21 @@ async function yoy(seriesId) {
   return ((now / ago) - 1) * 100;
 }
 
-// MoM change %
 async function mom(seriesId) {
   const d = await latestTwo(seriesId);
   if (d.now == null || d.prev == null || d.prev === 0) return null;
   return ((d.now / d.prev) - 1) * 100;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// Trend Arrow Helper
+// ═══════════════════════════════════════════════════════════════
+
+function trendArrow(current, previous) {
+  if (current == null || previous == null) return '';
+  if (current > previous) return '<span class="trend-up" aria-label="increasing">▲</span>';
+  if (current < previous) return '<span class="trend-down" aria-label="decreasing">▼</span>';
+  return '<span class="trend-flat" aria-label="unchanged">▬</span>';
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -496,39 +828,23 @@ const MEETINGS = [
   { date: '2027-04-27', code: 'J2027', label: '27/04/27' },
 ];
 
-// Fed Funds Futures implied rate from FRED
-// FRED series: FF1, FF2... or we use the 30-Day Fed Fund futures
-// Unfortunately FRED doesn't carry ZQ futures directly.
-// We'll use the Fed Funds Rate + market-derived expectations from OIS/SOFR
-// For a pure HTML solution, we approximate using the SOFR futures curve via FRED
-
-// FRED carries: DFEDTARU (upper), DFEDTARL (lower), DFF (EFFR)
-// For forward-looking rates, we use the term SOFR rates if available
-// Or we can estimate from the yield curve
-
-// Since FRED doesn't have ZQ futures, we'll compute a simplified forward curve
-// using the Fed Funds rate and treasury bill / SOFR term structure
-// This is an approximation — for exact WIRP you need CME data
-
 async function loadRatesSection() {
-  const effr = await latest('DFF');
+  showLoading('wirpBody', 5);
+
+  const effr = await latestVal('DFF');
   if (effr == null) return;
 
   document.getElementById('effrDisplay').textContent = effr.toFixed(3) + '%';
   document.getElementById('ratesMeta').textContent = 'EFFR: ' + effr.toFixed(3) + '%';
 
-  // Fetch term structure for forward rate estimation
-  // We use treasury yields as proxies for expected path
   const [m1, m3, m6, y1, y2] = await Promise.all([
-    latest('DGS1MO'), // 1-month
-    latest('DGS3MO'), // 3-month
-    latest('DGS6MO'), // 6-month
-    latest('DGS1'),   // 1-year
-    latest('DGS2'),   // 2-year
+    latestVal('DGS1MO'),
+    latestVal('DGS3MO'),
+    latestVal('DGS6MO'),
+    latestVal('DGS1'),
+    latestVal('DGS2'),
   ]);
 
-  // Interpolate implied rates at each meeting date
-  // Using linear interpolation along the yield curve
   const now = new Date();
   const termPoints = [
     { months: 0,  rate: effr },
@@ -589,16 +905,17 @@ async function loadRatesSection() {
     tbody.appendChild(tr);
 
     maxAbsDiff = Math.max(maxAbsDiff, Math.abs(diff));
-    barData.push({ label: mtg.label.substring(3, 8), diff: Math.abs(diff), isCut });
+    barData.push({ label: mtg.label.substring(3, 8), diff: Math.abs(diff), isCut, bps: bps.toFixed(1) });
   }
 
-  // Render bar chart
+  // Render bar chart with tooltips
   for (const bar of barData) {
     const pct = maxAbsDiff > 0 ? (bar.diff / maxAbsDiff) * 100 : 0;
     const col = document.createElement('div');
     col.className = 'bar-col';
     col.innerHTML = `
-      <div class="bar" style="height:${Math.max(pct, 3)}%;background:${bar.isCut ? 'var(--text-primary)' : 'var(--positive)'}"></div>
+      <div class="bar-tooltip">${bar.bps}bp ${bar.isCut ? 'cut' : 'hike'}</div>
+      <div class="bar" style="height:${Math.max(pct, 3)}%;background:${bar.isCut ? 'var(--text-primary)' : 'var(--positive)'}" role="presentation"></div>
       <div class="bar-label">${bar.label}</div>
     `;
     chartEl.appendChild(col);
@@ -610,30 +927,29 @@ async function loadRatesSection() {
 // ═══════════════════════════════════════════════════════════════
 
 function signalHtml(text, type) {
+  if (!text) return '';
   return `<span class="signal signal-${type}">${text}</span>`;
 }
 
-function growthRow(label, value, signal, signalType) {
+function growthRow(label, value, signal, signalType, trendHtml) {
+  const trend = trendHtml || '';
   return `<tr>
     <td class="label-col">${label}</td>
-    <td class="val">${value}</td>
+    <td class="val">${value}${trend}</td>
     <td style="text-align:center;">${signalHtml(signal, signalType)}</td>
   </tr>`;
 }
 
 async function loadGrowthSection() {
-  const tbody = document.getElementById('growthBody');
-  tbody.innerHTML = '<tr><td colspan="3" class="loading-msg">Loading...</td></tr>';
+  showLoading('growthBody', 3);
   const rows = [];
 
-  // Unemployment
-  const unemp = await latest('UNRATE');
-  if (unemp != null) {
-    const sig = unemp < 4.0 ? ['Tight', 'positive'] : unemp < 5.0 ? ['Normal', 'neutral'] : ['Loose', 'negative'];
-    rows.push(growthRow('Unemployment Rate', unemp.toFixed(1) + '%', sig[0], sig[1]));
+  const unemp = await latestTwo('UNRATE');
+  if (unemp.now != null) {
+    const sig = unemp.now < 4.0 ? ['Tight', 'positive'] : unemp.now < 5.0 ? ['Normal', 'neutral'] : ['Loose', 'negative'];
+    rows.push(growthRow('Unemployment Rate', unemp.now.toFixed(1) + '%', sig[0], sig[1], trendArrow(unemp.now, unemp.prev)));
   }
 
-  // NFP (PAYEMS — total nonfarm, in thousands)
   const nfp = await latestTwo('PAYEMS');
   if (nfp.now != null && nfp.prev != null) {
     const chg = nfp.now - nfp.prev;
@@ -641,57 +957,52 @@ async function loadGrowthSection() {
     rows.push(growthRow('NFP Change (k)', chg.toFixed(0) + 'k', sig[0], sig[1]));
   }
 
-  // Initial Claims
-  const claims = await latest('ICSA');
-  if (claims != null) {
-    const clK = claims / 1000;
+  const claims = await latestTwo('ICSA');
+  if (claims.now != null) {
+    const clK = claims.now / 1000;
     const sig = clK < 225 ? ['Healthy', 'positive'] : clK < 300 ? ['Elevated', 'warn'] : ['Stress', 'negative'];
-    rows.push(growthRow('Initial Claims (k)', clK.toFixed(0) + 'k', sig[0], sig[1]));
+    const prevK = claims.prev ? claims.prev / 1000 : null;
+    rows.push(growthRow('Initial Claims (k)', clK.toFixed(0) + 'k', sig[0], sig[1], trendArrow(prevK, clK))); // inverted: lower is better
   }
 
-  // GDP (GDPC1 — real GDP, billions chained 2017$)
   const gdp = await latestTwo('GDPC1');
   if (gdp.now != null && gdp.prev != null && gdp.prev !== 0) {
-    const qoq = ((gdp.now / gdp.prev) - 1) * 400; // annualized
+    const qoq = ((gdp.now / gdp.prev) - 1) * 400;
     const sig = qoq > 2 ? ['Above Trend', 'positive'] : qoq > 0 ? ['Below Trend', 'warn'] : ['Contracting', 'negative'];
     rows.push(growthRow('GDP QoQ (ann.)', qoq.toFixed(2) + '%', sig[0], sig[1]));
   }
 
-  // Industrial Production MoM
   const ipChg = await mom('INDPRO');
   if (ipChg != null) {
     const sig = ipChg > 0 ? ['Growing', 'positive'] : ['Declining', 'negative'];
     rows.push(growthRow('Ind. Prod. MoM', ipChg.toFixed(2) + '%', sig[0], sig[1]));
   }
 
-  // Retail Sales MoM
   const retChg = await mom('RSAFS');
   if (retChg != null) {
     const sig = retChg > 0.3 ? ['Strong', 'positive'] : retChg > 0 ? ['Positive', 'warn'] : ['Weak', 'negative'];
     rows.push(growthRow('Retail Sales MoM', retChg.toFixed(2) + '%', sig[0], sig[1]));
   }
 
-  // LEI MoM
   const leiChg = await mom('USALOLITONOSTSAM');
   if (leiChg != null) {
     const sig = leiChg > 0 ? ['Improving', 'positive'] : ['Deteriorating', 'negative'];
     rows.push(growthRow('LEI MoM', leiChg.toFixed(2) + '%', sig[0], sig[1]));
   }
 
-  // ISM Manufacturing (NAPM — PMI composite)
-  const ism = await latest('NAPM');
+  const ism = await latestVal('NAPM');
   if (ism != null) {
     const sig = ism > 50 ? ['Expanding', 'positive'] : ['Contracting', 'negative'];
     rows.push(growthRow('ISM Mfg PMI', ism.toFixed(1), sig[0], sig[1]));
   }
 
-  // ISM Services (NMFCI or use NAPMSI — non-mfg)
-  const ismSvc = await latest('NMFCI');
+  const ismSvc = await latestVal('NMFCI');
   if (ismSvc != null) {
     const sig = ismSvc > 50 ? ['Expanding', 'positive'] : ['Contracting', 'negative'];
     rows.push(growthRow('ISM Svc PMI', ismSvc.toFixed(1), sig[0], sig[1]));
   }
 
+  const tbody = document.getElementById('growthBody');
   tbody.innerHTML = rows.length > 0 ? rows.join('') : '<tr><td colspan="3" class="loading-msg">No data available</td></tr>';
   document.getElementById('growthMeta').textContent = rows.length + ' indicators';
 }
@@ -701,66 +1012,58 @@ async function loadGrowthSection() {
 // ═══════════════════════════════════════════════════════════════
 
 async function loadInflationSection() {
-  const tbody = document.getElementById('inflBody');
-  tbody.innerHTML = '<tr><td colspan="3" class="loading-msg">Loading...</td></tr>';
+  showLoading('inflBody', 3);
   const rows = [];
 
-  // CPI YoY
   const cpiYoy = await yoy('CPIAUCSL');
   if (cpiYoy != null) {
     const sig = cpiYoy > 3.0 ? ['Hot', 'negative'] : cpiYoy > 2.0 ? ['Above Target', 'warn'] : ['At/Below Target', 'positive'];
     rows.push(growthRow('CPI YoY', cpiYoy.toFixed(2) + '%', sig[0], sig[1]));
   }
 
-  // Core CPI YoY
   const ccpiYoy = await yoy('CPILFESL');
   if (ccpiYoy != null) {
     const sig = ccpiYoy > 3.0 ? ['Sticky', 'negative'] : ccpiYoy > 2.0 ? ['Elevated', 'warn'] : ['Contained', 'positive'];
     rows.push(growthRow('Core CPI YoY', ccpiYoy.toFixed(2) + '%', sig[0], sig[1]));
   }
 
-  // PCE YoY
   const pceYoy = await yoy('PCEPI');
   if (pceYoy != null) {
     const sig = pceYoy > 2.5 ? ['Above Target', 'negative'] : pceYoy > 1.5 ? ['Near Target', 'warn'] : ['Below Target', 'positive'];
     rows.push(growthRow('PCE YoY', pceYoy.toFixed(2) + '%', sig[0], sig[1]));
   }
 
-  // Core PCE YoY ★
   const cpceYoy = await yoy('PCEPILFE');
   if (cpceYoy != null) {
     const sig = cpceYoy > 2.5 ? ['Above Target', 'negative'] : cpceYoy > 1.5 ? ['Near Target', 'warn'] : ['Below Target', 'positive'];
     rows.push(growthRow('Core PCE YoY ★', cpceYoy.toFixed(2) + '%', sig[0], sig[1]));
   }
 
-  // PPI YoY
   const ppiYoy = await yoy('PPIFIS');
   if (ppiYoy != null) {
     const sig = ppiYoy > 3.0 ? ['Pipeline Pressure', 'negative'] : ppiYoy > 0 ? ['Moderate', 'warn'] : ['Deflationary', 'positive'];
     rows.push(growthRow('PPI YoY', ppiYoy.toFixed(2) + '%', sig[0], sig[1]));
   }
 
-  // 5Y Breakeven
-  const be5 = await latest('T5YIE');
+  const be5 = await latestVal('T5YIE');
   if (be5 != null) {
     const sig = be5 > 2.5 ? ['Unanchored', 'negative'] : be5 > 1.8 ? ['Anchored', 'positive'] : ['Deflation Risk', 'warn'];
     rows.push(growthRow('5Y Breakeven', be5.toFixed(2) + '%', sig[0], sig[1]));
   }
 
-  // 10Y Breakeven
-  const be10 = await latest('T10YIE');
+  const be10 = await latestVal('T10YIE');
   if (be10 != null) {
     const sig = be10 > 2.5 ? ['Unanchored', 'negative'] : be10 > 1.8 ? ['Anchored', 'positive'] : ['Deflation Risk', 'warn'];
     rows.push(growthRow('10Y Breakeven', be10.toFixed(2) + '%', sig[0], sig[1]));
   }
 
-  // UMich 1Y
-  const umich = await latest('MICH');
+  const umich = await latestVal('MICH');
   if (umich != null) {
     const sig = umich > 4.0 ? ['Elevated', 'negative'] : umich > 2.5 ? ['Normal', 'neutral'] : ['Low', 'positive'];
     rows.push(growthRow('UMich 1Y Exp.', umich.toFixed(1) + '%', sig[0], sig[1]));
   }
 
+  const tbody = document.getElementById('inflBody');
   tbody.innerHTML = rows.length > 0 ? rows.join('') : '<tr><td colspan="3" class="loading-msg">No data available</td></tr>';
 }
 
@@ -769,23 +1072,19 @@ async function loadInflationSection() {
 // ═══════════════════════════════════════════════════════════════
 
 async function loadRegimeSection() {
-  const tbody = document.getElementById('regimeBody');
-  tbody.innerHTML = '<tr><td colspan="3" class="loading-msg">Loading...</td></tr>';
+  showLoading('regimeBody', 3);
   const rows = [];
 
-  // 10Y yield
-  const us10 = await latest('DGS10');
+  const us10 = await latestVal('DGS10');
   if (us10 != null) {
     rows.push(growthRow('10Y Yield', us10.toFixed(2) + '%', '', 'neutral'));
   }
 
-  // 2Y yield
-  const us2 = await latest('DGS2');
+  const us2 = await latestVal('DGS2');
   if (us2 != null) {
     rows.push(growthRow('2Y Yield', us2.toFixed(2) + '%', '', 'neutral'));
   }
 
-  // 10Y-2Y Spread
   if (us10 != null && us2 != null) {
     const spread = us10 - us2;
     const bps = (spread * 100).toFixed(0);
@@ -793,8 +1092,7 @@ async function loadRegimeSection() {
     rows.push(growthRow('10Y-2Y Spread', bps + 'bp', sig[0], sig[1]));
   }
 
-  // 10Y-3M Spread
-  const us3m = await latest('DGS3MO');
+  const us3m = await latestVal('DGS3MO');
   if (us10 != null && us3m != null) {
     const spread = us10 - us3m;
     const bps = (spread * 100).toFixed(0);
@@ -802,48 +1100,145 @@ async function loadRegimeSection() {
     rows.push(growthRow('10Y-3M Spread', bps + 'bp', sig[0], sig[1]));
   }
 
-  // Fed Funds Upper
-  const ffUpper = await latest('DFEDTARU');
+  const ffUpper = await latestVal('DFEDTARU');
   if (ffUpper != null) {
     rows.push(growthRow('Fed Funds Upper', ffUpper.toFixed(2) + '%', '', 'neutral'));
   }
 
-  // VIX
-  const vix = await latest('VIXCLS');
+  const vix = await latestVal('VIXCLS');
   if (vix != null) {
     const sig = vix > 30 ? ['Fear', 'negative'] : vix > 20 ? ['Elevated', 'warn'] : vix > 12 ? ['Normal', 'neutral'] : ['Complacent', 'positive'];
     rows.push(growthRow('VIX', vix.toFixed(2), sig[0], sig[1]));
   }
 
-  // DXY (Trade Weighted USD Broad)
-  const dxy = await latest('DTWEXBGS');
+  const dxy = await latestVal('DTWEXBGS');
   if (dxy != null) {
     const sig = dxy > 125 ? ['Strong $', 'neutral'] : dxy > 110 ? ['Neutral', 'neutral'] : ['Weak $', 'warn'];
     rows.push(growthRow('USD Broad Index', dxy.toFixed(2), sig[0], sig[1]));
   }
 
-  // HY OAS
-  const hyOas = await latest('BAMLH0A0HYM2');
+  const hyOas = await latestVal('BAMLH0A0HYM2');
   if (hyOas != null) {
     const sig = hyOas > 500 ? ['Stress', 'negative'] : hyOas > 350 ? ['Wide', 'warn'] : ['Tight', 'positive'];
     rows.push(growthRow('HY OAS (bp)', hyOas.toFixed(0) + 'bp', sig[0], sig[1]));
   }
 
-  // Gold
-  const gold = await latest('GOLDAMGBD228NLBM');
+  const gold = await latestVal('GOLDAMGBD228NLBM');
   if (gold != null) {
     rows.push(growthRow('Gold', '$' + gold.toFixed(2), '', 'neutral'));
   }
 
-  // WTI Oil
-  const oil = await latest('DCOILWTICO');
+  const oil = await latestVal('DCOILWTICO');
   if (oil != null) {
     rows.push(growthRow('WTI Oil', '$' + oil.toFixed(2), '', 'neutral'));
   }
 
+  const tbody = document.getElementById('regimeBody');
   tbody.innerHTML = rows.length > 0 ? rows.join('') : '<tr><td colspan="3" class="loading-msg">No data available</td></tr>';
   document.getElementById('regimeMeta').textContent = rows.length + ' indicators';
+
+  // Update summary bar with key regime data
+  updateSummaryBar({ us10, us2, vix, gold, oil });
 }
+
+// ═══════════════════════════════════════════════════════════════
+// Summary Ticker Bar
+// ═══════════════════════════════════════════════════════════════
+
+function updateSummaryBar({ us10, us2, vix, gold, oil }) {
+  const bar = document.getElementById('summaryBar');
+  const items = [];
+
+  if (us10 != null) items.push(`<span class="s-label">10Y</span><span class="s-value">${us10.toFixed(2)}%</span>`);
+  if (us2 != null) items.push(`<span class="s-label">2Y</span><span class="s-value">${us2.toFixed(2)}%</span>`);
+  if (us10 != null && us2 != null) {
+    const sp = ((us10 - us2) * 100).toFixed(0);
+    const color = (us10 - us2) < 0 ? 'var(--negative)' : 'var(--positive)';
+    items.push(`<span class="s-label">2s10s</span><span class="s-value" style="color:${color}">${sp}bp</span>`);
+  }
+  if (vix != null) {
+    const color = vix > 20 ? 'var(--negative)' : 'var(--positive)';
+    items.push(`<span class="s-label">VIX</span><span class="s-value" style="color:${color}">${vix.toFixed(1)}</span>`);
+  }
+  if (gold != null) items.push(`<span class="s-label">Gold</span><span class="s-value">$${gold.toFixed(0)}</span>`);
+  if (oil != null) items.push(`<span class="s-label">WTI</span><span class="s-value">$${oil.toFixed(2)}</span>`);
+
+  if (items.length > 0) {
+    bar.innerHTML = items.map(i => `<div class="summary-item">${i}</div>`).join('<span class="summary-sep">│</span>');
+    bar.classList.add('visible');
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// Auto-Refresh
+// ═══════════════════════════════════════════════════════════════
+
+function setAutoRefresh(seconds) {
+  clearInterval(refreshTimer);
+  clearInterval(countdownTimer);
+  refreshTimer = null;
+  countdownTimer = null;
+
+  const countdownEl = document.getElementById('countdown');
+  seconds = parseInt(seconds, 10);
+
+  if (seconds <= 0) {
+    countdownEl.textContent = '';
+    return;
+  }
+
+  countdownSec = seconds;
+
+  countdownTimer = setInterval(() => {
+    countdownSec--;
+    if (countdownSec <= 0) countdownSec = seconds;
+    const min = Math.floor(countdownSec / 60);
+    const sec = countdownSec % 60;
+    countdownEl.textContent = `Next: ${min}:${sec.toString().padStart(2, '0')}`;
+  }, 1000);
+
+  refreshTimer = setInterval(() => {
+    countdownSec = seconds;
+    if (!isLoading && API_KEY) {
+      cache.clear();
+      initDashboard();
+    }
+  }, seconds * 1000);
+}
+
+// ═══════════════════════════════════════════════════════════════
+// Keyboard Shortcuts
+// ═══════════════════════════════════════════════════════════════
+
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+
+  switch (e.key.toLowerCase()) {
+    case 'r':
+      if (!isLoading && API_KEY) {
+        cache.clear();
+        initDashboard();
+      }
+      break;
+    case '1':
+      document.getElementById('ratesSection').scrollIntoView({ behavior: 'smooth' });
+      break;
+    case '2':
+      document.getElementById('growthSection').scrollIntoView({ behavior: 'smooth' });
+      break;
+    case '3':
+      document.getElementById('inflSection').scrollIntoView({ behavior: 'smooth' });
+      break;
+    case '4':
+      document.getElementById('regimeSection').scrollIntoView({ behavior: 'smooth' });
+      break;
+  }
+});
+
+// Submit on Enter in API key input
+document.getElementById('apiKeyInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') initDashboard();
+});
 
 // ═══════════════════════════════════════════════════════════════
 // Dashboard Init
@@ -852,30 +1247,47 @@ async function loadRegimeSection() {
 async function initDashboard() {
   API_KEY = document.getElementById('apiKeyInput').value.trim();
   if (!API_KEY) {
-    alert('Please enter a FRED API key.');
+    document.getElementById('apiKeyInput').focus();
+    setStatus('error', 'Missing API key');
     return;
   }
 
-  // Save key to localStorage
+  if (isLoading) return;
+  isLoading = true;
+
   localStorage.setItem('fred_api_key', API_KEY);
-
   setStatus('loading', 'Fetching data...');
+  setLoadBtnState(true);
 
-  try {
-    // Load all sections in parallel
-    await Promise.all([
-      loadRatesSection(),
-      loadGrowthSection(),
-      loadInflationSection(),
-      loadRegimeSection(),
-    ]);
+  const results = await Promise.allSettled([
+    loadRatesSection(),
+    loadGrowthSection(),
+    loadInflationSection(),
+    loadRegimeSection(),
+  ]);
 
+  const failures = results.filter(r => r.status === 'rejected');
+
+  if (failures.length === results.length) {
+    setStatus('error', 'All requests failed');
+    console.error('Dashboard errors:', failures.map(f => f.reason));
+  } else if (failures.length > 0) {
+    setStatus('', `Live (${failures.length} error${failures.length > 1 ? 's' : ''})`);
+    console.warn('Partial failures:', failures.map(f => f.reason));
+  } else {
     setStatus('', 'Live');
-    document.getElementById('lastUpdate').textContent =
-      'Updated: ' + new Date().toLocaleTimeString('en-GB');
-  } catch (err) {
-    console.error(err);
-    setStatus('error', 'Error: ' + err.message);
+  }
+
+  document.getElementById('lastUpdate').textContent =
+    'Updated: ' + new Date().toLocaleTimeString('en-GB');
+
+  setLoadBtnState(false);
+  isLoading = false;
+
+  // Start auto-refresh if configured
+  const interval = document.getElementById('refreshInterval').value;
+  if (parseInt(interval, 10) > 0 && !refreshTimer) {
+    setAutoRefresh(interval);
   }
 }
 
